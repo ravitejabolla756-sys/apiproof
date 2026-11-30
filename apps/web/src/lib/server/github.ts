@@ -139,12 +139,17 @@ export async function verifyAndConsumeGitHubInstallationState(
     return { valid: false, error: 'Callback state does not belong to the authenticated user.', errorCode: 'STATE_USER_MISMATCH' };
   }
 
-  // Atomically mark as consumed
-  await db.execute(`
+  // Claim the state conditionally so concurrent callbacks cannot both consume
+  // the same verified token after the read above.
+  const consumeResult = await db.execute(`
     UPDATE github_installation_states
     SET consumed_at = ?
-    WHERE state = ?
+    WHERE state = ? AND consumed_at IS NULL
   `, [Date.now(), state]);
+
+  if (consumeResult.changes !== 1) {
+    return { valid: false, error: 'Callback state has already been used.', errorCode: 'REUSED_STATE' };
+  }
 
   return { valid: true, workspaceId: row.workspace_id };
 }

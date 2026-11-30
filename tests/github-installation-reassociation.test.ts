@@ -9,7 +9,7 @@ import {
   createWorkspaceForUser,
   getWorkspaceGitHubInstallation,
 } from '../apps/web/src/lib/server/workspace-service.js';
-import { createGitHubInstallationState } from '../apps/web/src/lib/server/github.js';
+import { createGitHubInstallationState, verifyAndConsumeGitHubInstallationState } from '../apps/web/src/lib/server/github.js';
 import * as githubModule from '../apps/web/src/lib/server/github.js';
 import { GET as callbackGet } from '../apps/web/src/app/api/github/callback/route.js';
 
@@ -77,6 +77,24 @@ describe('GitHub Installation Reassociation Hardening', () => {
       try { fs.unlinkSync(TEST_DB_PATH); } catch { /* ignore */ }
     }
     vi.restoreAllMocks();
+  });
+
+  it('atomically consumes an installation callback state under concurrent callbacks', async () => {
+    const { user } = await createUserWithSession('concurrent-state@example.com', 'Pass12345!', 'Concurrent State');
+    const ws = await getDefaultWorkspaceForUser(user.id);
+    const state = await createGitHubInstallationState(user.id, ws.id);
+
+    const results = await Promise.all([
+      verifyAndConsumeGitHubInstallationState(state, user.id),
+      verifyAndConsumeGitHubInstallationState(state, user.id),
+    ]);
+
+    expect(results.filter((result) => result.valid)).toHaveLength(1);
+    expect(results.filter((result) => result.errorCode === 'REUSED_STATE')).toHaveLength(1);
+    expect(await getDatabase().queryOne<{ consumed_at: number | null }>(
+      'SELECT consumed_at FROM github_installation_states WHERE state = ?',
+      [state],
+    )).toMatchObject({ consumed_at: expect.anything() });
   });
 
   // TEST A: Same-workspace reconnect succeeds
