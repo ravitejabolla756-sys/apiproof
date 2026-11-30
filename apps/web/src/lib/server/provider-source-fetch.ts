@@ -10,6 +10,7 @@ export type ResolveHost = (hostname: string, options: { all: true; verbatim: tru
 
 export type SourceRow = {
   id: string;
+  enabled?: number | boolean;
   content_hash: string | null;
   etag: string | null;
   last_modified: string | null;
@@ -112,13 +113,13 @@ export async function fetchOfficialSource(source: { sourceUrl: string }, row: So
         await waitBeforeRetry(attempt, retryDelayMs);
         continue;
       }
+      if (response.status === 304) return { status: 304, body: '', etag: row.etag, lastModified: row.last_modified };
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.get('location');
         if (!location) throw new Error('SOURCE_REDIRECT_WITHOUT_LOCATION');
         currentUrl = new URL(location, url).toString();
         break;
       }
-      if (response.status === 304) return { status: 304, body: '', etag: row.etag, lastModified: row.last_modified };
       if (!response.ok) {
         if (attempt < MAX_FETCH_ATTEMPTS && isRetryableStatus(response.status)) {
           const providerDelay = retryAfterMs(response);

@@ -53,7 +53,7 @@ export type ProviderChangelogRefreshResult = {
   rescansQueued?: number;
   repositoryRescansQueued?: number;
   errorCode?: string;
-  skipReason?: 'not_due';
+  skipReason?: 'not_due' | 'disabled';
   nextAttemptAt?: string;
 };
 
@@ -71,6 +71,11 @@ function sourceDescription(source: ProviderChangeSource, hash: string, first: bo
   return first
     ? `Initial official ${source.displayName} source snapshot recorded. No production rule was created.`
     : `The official ${source.displayName} source changed. The new document fingerprint is ${hash}. Human review is required before any compatibility rule can affect scans.`;
+}
+
+function payloadDate(payload: Record<string, unknown>, key: 'publishedAt' | 'effectiveAt' | 'removalAt'): string | null {
+  const value = payload[key];
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null;
 }
 
 export type StructuredChange = {
@@ -388,7 +393,7 @@ async function ensureSource(source: ProviderChangeSource, now: string): Promise<
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (source_url) DO NOTHING
   `, [source.id, source.providerId, source.sourceUrl, source.sourceType, source.adapterId, now, now, now]);
-  const row = await db.queryOne<SourceRow>('SELECT id, content_hash, etag, last_modified FROM provider_change_sources WHERE source_url = ?', [source.sourceUrl]);
+  const row = await db.queryOne<SourceRow>('SELECT id, enabled, content_hash, etag, last_modified FROM provider_change_sources WHERE source_url = ?', [source.sourceUrl]);
   if (!row) throw new Error('SOURCE_ROW_NOT_CREATED');
   return row;
 }
@@ -400,10 +405,13 @@ export async function refreshProviderChangelog(providerId: string, options: Prov
   const now = nowDate.toISOString();
   const db = getDatabase();
   const row = await ensureSource(source, now);
+  if (row.enabled === false || row.enabled === 0) {
+    return { providerId, sourceUrl: source.sourceUrl, status: 'skipped', skipReason: 'disabled' };
+  }
   try {
     const fetched = await fetchOfficialSource(source, row, options);
     if (fetched.status === 304) {
-      await db.execute('UPDATE provider_change_sources SET last_fetched_at = ?, next_attempt_at = ?, updated_at = ?, last_error_code = NULL WHERE id = ?', [now, nextAttempt(nowDate), now, row.id]);
+      await db.execute('UPDATE provider_change_sources SET last_fetched_at = ?, last_success_at = ?, next_attempt_at = ?, updated_at = ?, last_error_code = NULL, last_error_at = NULL WHERE id = ?', [now, now, nextAttempt(nowDate), now, row.id]);
       return { providerId, sourceUrl: source.sourceUrl, status: 'unchanged' };
     }
     const contentHash = sha256(fetched.body);
@@ -440,10 +448,10 @@ export async function refreshProviderChangelog(providerId: string, options: Prov
           entryId ??= currentEntryId;
           entryIds.push(currentEntryId);
           await tx.execute(`
-            INSERT INTO provider_changelog_entries (id, source_id, provider_id, entry_key, title, description, source_locator, source_url, content_hash, evidence_json, first_seen_at, last_seen_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO provider_changelog_entries (id, source_id, provider_id, entry_key, title, description, source_locator, source_url, published_at, effective_at, content_hash, evidence_json, first_seen_at, last_seen_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (source_id, entry_key, content_hash) DO UPDATE SET last_seen_at = excluded.last_seen_at
-          `, [currentEntryId, source.id, source.providerId, change.key, change.title, change.description, change.sourceLocator, source.sourceUrl, contentHash, JSON.stringify({ providerId: source.providerId, sourceUrl: source.sourceUrl, contentHash, fetchedAt: now, parser: source.adapterId, parserStatus }), now, now]);
+          `, [currentEntryId, source.id, source.providerId, change.key, change.title, change.description, change.sourceLocator, source.sourceUrl, payloadDate(change.payload, 'publishedAt'), payloadDate(change.payload, 'effectiveAt') ?? payloadDate(change.payload, 'removalAt'), contentHash, JSON.stringify({ providerId: source.providerId, sourceUrl: source.sourceUrl, contentHash, fetchedAt: now, parser: source.adapterId, parserStatus }), now, now]);
           if (changed) {
             // Candidate fingerprints are globally unique in the database. Bind
             // the payload to its provider and authoritative source so two
@@ -509,12 +517,17 @@ export async function refreshAllProviderChangelogs(options: ProviderChangelogRef
   const queue = [...PROVIDER_CHANGE_SOURCES];
   const now = options.now?.() ?? new Date();
   const nowIso = now.toISOString();
-  const sourceRows = await getDatabase().query<{ provider_id: string; next_attempt_at: string | null }>(
-    'SELECT provider_id, next_attempt_at FROM provider_change_sources WHERE enabled = 1',
+  const sourceRows = await getDatabase().query<{ provider_id: string; enabled: number | boolean; next_attempt_at: string | null }>(
+    'SELECT provider_id, enabled, next_attempt_at FROM provider_change_sources',
   );
-  const nextAttemptByProvider = new Map(sourceRows.map((row) => [row.provider_id, row.next_attempt_at]));
+  const sourceStateByProvider = new Map(sourceRows.map((row) => [row.provider_id, row]));
   const due = queue.filter((source) => {
-    const nextAttemptAt = nextAttemptByProvider.get(source.providerId);
+    const sourceState = sourceStateByProvider.get(source.providerId);
+    if (sourceState && (sourceState.enabled === false || sourceState.enabled === 0)) {
+      results.push({ providerId: source.providerId, sourceUrl: source.sourceUrl, status: 'skipped', skipReason: 'disabled' });
+      return false;
+    }
+    const nextAttemptAt = sourceState?.next_attempt_at ?? null;
     if (!nextAttemptAt || nextAttemptAt <= nowIso) return true;
     results.push({ providerId: source.providerId, sourceUrl: source.sourceUrl, status: 'skipped', skipReason: 'not_due', nextAttemptAt });
     return false;

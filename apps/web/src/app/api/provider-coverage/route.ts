@@ -10,6 +10,7 @@ import {
   PRODUCTION_COMPATIBILITY_REGISTRY,
 } from '@apiproof/providers';
 import { PROVIDER_CHANGE_SOURCES } from '@/lib/server/provider-change-monitor';
+import { buildPriorityProviderCoverage } from '@/lib/server/provider-coverage-priority';
 import { getProviderSourceHealth } from '@/lib/server/provider-source-health';
 import { getCurrentUser } from '@/lib/server/auth';
 import { loadVerifiedMigrationTemplateIds } from '@/lib/server/migration-template-verification';
@@ -39,6 +40,15 @@ export async function GET(request: Request): Promise<NextResponse> {
   const sourceHealth = await getProviderSourceHealth();
   const healthByProvider = new Map(sourceHealth.map((health) => [health.providerId, health]));
   const providers = rows.map((row) => ({ ...row, sourceHealth: healthByProvider.get(row.providerId) }));
+  const verifiedTemplateProviders = MIGRATION_TEMPLATE_COVERAGE
+    .filter((entry) => entry.templateIds.some((templateId) => verifiedTemplateIds.has(templateId)))
+    .map((entry) => entry.providerId);
+  const priorityCoverage = buildPriorityProviderCoverage({
+    monitoredProviderIds: PROVIDER_CHANGE_SOURCES.map((source) => source.providerId),
+    discoveryProviderIds: DISCOVERY_PROVIDERS.map((provider) => provider.id),
+    reviewedProviderIds: PRODUCTION_COMPATIBILITY_REGISTRY.changes.map((change) => change.providerId),
+    verifiedTemplateProviderIds: verifiedTemplateProviders,
+  });
 
   return NextResponse.json({
     ok: true,
@@ -64,6 +74,7 @@ export async function GET(request: Request): Promise<NextResponse> {
       migrationTemplatePromotionQueue: providers
         .filter((provider) => provider.migrationTemplatePromotion !== null)
         .map((provider) => ({ providerId: provider.providerId, ...provider.migrationTemplatePromotion! })),
+      priorityCoverage,
     },
     providers,
   }, { headers: privateNoStore });

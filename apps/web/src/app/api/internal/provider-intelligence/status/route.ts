@@ -2,6 +2,7 @@ import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 import { getDatabase } from '../../../../../lib/server/db/index.js';
 import { getProviderSourceHealth } from '../../../../../lib/server/provider-source-health.js';
+import { getProviderDeprecationCalendar } from '../../../../../lib/server/provider-deprecation-calendar.js';
 import { workerRuntimeIdentity } from '../../../../../lib/server/provider-intelligence-feature.js';
 import { getRuntimeConfiguration } from '../../../../../lib/server/runtime-configuration.js';
 import { getScanWorkerMetrics } from '../../../../../lib/server/scan-worker.js';
@@ -27,8 +28,9 @@ async function countWhere(table: string, where: string): Promise<number> {
 export async function GET(request: NextRequest): Promise<NextResponse> {
   if (!isAuthorized(request)) return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401, headers: PRIVATE_NO_STORE_HEADERS });
   try {
-    const [sourceHealth, worker, approvedCandidates, reviewCandidates, pendingProviderRescans, pendingRepositoryRescans, pendingScanRequests] = await Promise.all([
+    const [sourceHealth, calendar, worker, approvedCandidates, reviewCandidates, pendingProviderRescans, pendingRepositoryRescans, pendingScanRequests] = await Promise.all([
       getProviderSourceHealth(),
+      getProviderDeprecationCalendar({ includeUndated: true, limit: 200 }),
       getScanWorkerMetrics(),
       countWhere('provider_rule_candidates', "status = 'approved'"),
       countWhere('provider_rule_candidates', "status = 'needs_review'"),
@@ -41,6 +43,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       runtime: workerRuntimeIdentity(),
       configuration: getRuntimeConfiguration(),
       sources: sourceHealth,
+      deprecationCalendar: calendar,
       queues: {
         approvedCandidates,
         reviewCandidates,
