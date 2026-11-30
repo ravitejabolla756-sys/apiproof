@@ -16,7 +16,7 @@ Base: `b7af00be1912ba6a5d38ba569e4e9cc2567a8e80`
 
 ### COMP-01 — provider change monitoring: PARTIAL / IMPROVED
 
-Reused the existing 19-source monitor, bounded official-source fetcher, parser adapters, review queue, rescan queues and scheduler contracts. Fixed three correctness defects: persisted publication/effective dates, disabled sources are skipped for direct and full refreshes, and successful HTTP 304 responses are recognized before redirect handling and refresh `last_success_at`.
+Reused the existing 19-source monitor, bounded official-source fetcher, parser adapters, review queue, rescan queues and scheduler contracts. Fixed four correctness defects: persisted publication/effective dates, disabled sources are skipped for direct and full refreshes, successful HTTP 304 responses are recognized before redirect handling and refresh `last_success_at`, and a partially failed refresh now returns HTTP 503 so the existing hosted curl job cannot report a false success.
 
 ### COMP-02 — deprecation/sunset calendar: PARTIAL
 

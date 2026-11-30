@@ -24,6 +24,12 @@ Decision: explicit disabled sources are skipped, and HTTP 304 is handled before 
 
 Reason: the prior behavior could fetch a disabled source, classify a valid 304 as `SOURCE_REDIRECT_WITHOUT_LOCATION`, and falsely mark a healthy source due.
 
+## 2026-12-01 — fail the scheduler on partial refresh failure
+
+Decision: return HTTP 503 when one or more provider refreshes fail, while retaining the per-provider result body.
+
+Reason: the existing scheduler uses `curl --fail-with-body`; HTTP 207 does not fail that job, so a partial monitoring outage could look successful.
+
 ## 2026-12-01 — advisory-only PR compatibility
 
 Decision: add only an offline projection gated by `APIPROOF_ENABLE_GITHUB_PR_COMPATIBILITY=false`.

@@ -34,7 +34,9 @@ async function run(request: NextRequest): Promise<NextResponse> {
       changed: results.filter((result) => result.status === 'changed').length,
       failed: failed.length,
       rescanProcessing,
-    }, { status: failed.length > 0 ? 207 : 200, headers: PRIVATE_NO_STORE_HEADERS });
+    // The scheduler uses curl --fail-with-body. A 207 would leave a partially
+    // failed monitoring run looking successful to the hosted job.
+    }, { status: failed.length > 0 ? 503 : 200, headers: PRIVATE_NO_STORE_HEADERS });
   } catch {
     return NextResponse.json({ ok: false, error: 'Provider change refresh is temporarily unavailable.', code: 'PROVIDER_CHANGE_REFRESH_FAILED' }, { status: 503, headers: PRIVATE_NO_STORE_HEADERS });
   }
