@@ -2,11 +2,15 @@ import { describe, expect, it, vi } from 'vitest';
 import { withPostgresTenantContext, PostgresTenantContextError } from '../apps/web/src/lib/server/db/postgres-tenant-context.js';
 import type { DatabaseAdapter } from '../apps/web/src/lib/server/db/types.js';
 
-function adapter(engine: 'postgres' | 'sqlite', membership: { role: string } | undefined): DatabaseAdapter {
+function adapter(
+  engine: 'postgres' | 'sqlite',
+  membership: { role: string } | undefined,
+  session: { user_id: string; expires_at: string } | undefined = { user_id: 'usr-a', expires_at: new Date(Date.now() + 60_000).toISOString() },
+): DatabaseAdapter {
   const db = {
     engine,
     query: vi.fn(async () => []),
-    queryOne: vi.fn(async () => membership),
+    queryOne: vi.fn(async (sql: string) => sql.includes('FROM sessions') ? session : membership),
     execute: vi.fn(async () => ({ changes: 0 })),
     transaction: vi.fn(),
     close: vi.fn(async () => undefined),
@@ -37,8 +41,18 @@ describe('PostgreSQL tenant context boundary', () => {
     expect(operation).toHaveBeenCalledOnce();
   });
 
-  it('keeps SQLite behavior on the existing application authorization path', async () => {
+  it('fails closed for a SQLite workspace without current membership', async () => {
     const db = adapter('sqlite', undefined);
-    await expect(withPostgresTenantContext(db, 'usr-a', 'ws-a', async () => 'ok')).resolves.toBe('ok');
+    await expect(withPostgresTenantContext(db, 'usr-a', 'ws-a', async () => 'ok'))
+      .rejects.toMatchObject({ code: 'TENANT_MEMBERSHIP_REQUIRED' });
+  });
+
+  it('enforces SQLite membership and session expiry before protected access', async () => {
+    const db = adapter('sqlite', { role: 'member' });
+    await expect(withPostgresTenantContext(db, 'usr-a', 'ws-a', async () => 'ok', 'ses-a')).resolves.toBe('ok');
+
+    const expired = adapter('sqlite', { role: 'member' }, { user_id: 'usr-a', expires_at: new Date(Date.now() - 60_000).toISOString() });
+    await expect(withPostgresTenantContext(expired, 'usr-a', 'ws-a', async () => 'ok', 'ses-expired'))
+      .rejects.toMatchObject({ code: 'TENANT_MEMBERSHIP_REQUIRED' });
   });
 });

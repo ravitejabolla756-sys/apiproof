@@ -27,11 +27,11 @@ export async function GET(req: Request) {
         r.full_name as repo_full_name
       FROM activity_events a
       LEFT JOIN repositories r ON r.id = a.repository_id
-      LEFT JOIN workspace_members wm ON wm.workspace_id = r.workspace_id
-      WHERE (r.workspace_id = ? AND r.lifecycle = 'active') OR (a.repository_id IS NULL AND a.user_id = ?)
+      LEFT JOIN workspace_members wm ON wm.workspace_id = r.workspace_id AND wm.user_id = ?
+      WHERE (r.workspace_id = ? AND r.lifecycle = 'active' AND wm.user_id IS NOT NULL) OR (a.repository_id IS NULL AND a.user_id = ?)
       ORDER BY a.created_at DESC
       LIMIT 50
-    `, [workspace.id, user.id]), extractSessionId(req));
+    `, [user.id, workspace.id, user.id]), extractSessionId(req));
 
     return NextResponse.json({ activities }, {
       headers: PRIVATE_NO_STORE_HEADERS,

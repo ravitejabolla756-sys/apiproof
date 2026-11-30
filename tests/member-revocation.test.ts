@@ -75,6 +75,18 @@ describe('ORG-10 non-destructive revocation boundary', () => {
     })).toThrow('FINAL_OWNER_PROTECTED');
   });
 
+  it('does not allow an admin to revoke a non-final workspace owner', () => {
+    expect(() => buildMemberRevocationPlan({ ...request, userId: 'usr_owner' }, {
+      ...context,
+      actorUserId: 'usr_admin',
+      actorRole: 'admin',
+      subjectUserId: 'usr_owner',
+      subjectMembershipId: 'wsm_owner',
+      subjectRole: 'owner',
+      ownerCount: 2,
+    })).toThrow('WORKSPACE_CAPABILITY_DENIED');
+  });
+
   it('fails closed for unknown roles and missing members', () => {
     expect(() => buildMemberRevocationPlan(request, { ...context, actorRole: 'superuser', ownerCount: 2 }))
       .toThrow('WORKSPACE_ROLE_INVALID');

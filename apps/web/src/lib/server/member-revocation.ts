@@ -120,6 +120,9 @@ export function buildMemberRevocationPlan(
   const actorRole: WorkspaceRole = normalizeWorkspaceRole(context.actorRole);
   const subjectRole: WorkspaceRole = normalizeWorkspaceRole(context.subjectRole);
   assertWorkspaceCapability(actorRole, 'workspace:manage_members');
+  if (subjectRole === 'owner' && actorRole !== 'owner') {
+    throw new Error('WORKSPACE_CAPABILITY_DENIED');
+  }
   if (subjectRole === 'owner' && context.ownerCount === 1) {
     throw new Error('FINAL_OWNER_PROTECTED');
   }

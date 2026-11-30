@@ -26,7 +26,28 @@ export async function withPostgresTenantContext<T>(
   }
 
   return db.transaction(async (tx) => {
-    if (tx.engine !== 'postgres') return operation(tx);
+    if (tx.engine !== 'postgres') {
+      const membership = await tx.queryOne<{ role: string }>(
+        `SELECT role
+         FROM workspace_members
+         WHERE workspace_id = ? AND user_id = ?`,
+        [workspaceId, userId],
+      );
+      if (!membership) throw new PostgresTenantContextError('TENANT_MEMBERSHIP_REQUIRED');
+
+      if (sessionId?.trim()) {
+        const session = await tx.queryOne<{ user_id: string; expires_at: string }>(
+          'SELECT user_id, expires_at FROM sessions WHERE id = ?',
+          [sessionId],
+        );
+        const expiresAt = session ? Date.parse(String(session.expires_at)) : Number.NaN;
+        if (!session || session.user_id !== userId || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+          throw new PostgresTenantContextError('TENANT_MEMBERSHIP_REQUIRED');
+        }
+      }
+
+      return operation(tx);
+    }
 
     const bridge = await tx.queryOne<{ available: boolean }>(
       `SELECT to_regprocedure('apiproof_security.has_explicit_membership(text,text)') IS NOT NULL AS available`,
