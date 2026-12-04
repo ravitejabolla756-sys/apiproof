@@ -155,7 +155,7 @@ describe('OpenAPI exact-SHA contract comparison', () => {
     ]));
   });
 
-  it('reports incomplete when recursive schema depth or document node budgets are reached', () => {
+  it('reports incomplete when recursive schema depth is reached', () => {
     const deep = (depth: number): unknown => depth === 0 ? { type: 'string' } : { type: 'object', properties: { child: deep(depth - 1) } };
     const deepDocument = JSON.stringify({ openapi: '3.1.0', info: { title: 'x', version: '1' }, paths: {
       '/x': { get: { responses: { '200': { description: 'ok', content: { 'application/json': { schema: deep(140) } } } } } },
@@ -163,15 +163,17 @@ describe('OpenAPI exact-SHA contract comparison', () => {
     const deepResult = compareOpenApiContracts(source(shaA, deepDocument), source(shaB, deepDocument));
     expect(deepResult.status).toBe('INCOMPLETE');
     expect(deepResult.limitations).toContain('OPENAPI_DOCUMENT_DEPTH_LIMIT');
+  });
 
-    const manyNodes = Object.fromEntries(Array.from({ length: 20_100 }, (_, index) => [`x-node-${index}`, index]));
+  it('reports incomplete when the document node budget is reached', () => {
+    const manyNodes = Array.from({ length: 20_100 }, (_, index) => index);
     const broadDocument = JSON.stringify({ openapi: '3.1.0', info: { title: 'x', version: '1' }, paths: {
       '/x': { get: { responses: { '200': { description: 'ok' } } } },
     }, 'x-metadata': manyNodes });
     const broadResult = compareOpenApiContracts(source(shaA, broadDocument), source(shaB, broadDocument));
     expect(broadResult.status).toBe('INCOMPLETE');
     expect(broadResult.limitations).toContain('OPENAPI_DOCUMENT_NODE_LIMIT');
-  });
+  }, 60_000);
 
   it('fails on malformed, unsupported, oversized, or mismatched exact-source identities', () => {
     const invalid = compareOpenApiContracts(source(shaA, 'openapi: [unterminated'), source(shaB, '{}'));

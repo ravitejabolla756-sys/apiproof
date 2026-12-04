@@ -9,6 +9,14 @@
 - Local worker-auth plus Phase 2 SQLite upgrade/multi-tenant regression checks passed **25/25**. The PostgreSQL worker-role integration suite was intentionally skipped with its admin URL unset; no database was contacted.
 - The prior Phase 2 report predates the competitive closure work and is not used as current closure evidence.
 
+## 2026-12-05 verification and regression checkpoint
+
+- Snapshot-scope follow-up commit: `117f70f5214eaabe148474bf3b5c2fcc8350604e`.
+- OpenAPI resource-budget follow-up: node-limit traversal now stops once the bounded node budget is exhausted; depth and node-budget regressions are separate. Focused OpenAPI suite passed **14/14**.
+- Final full Vitest: **227 files passed, 3 skipped; 1,739 passed, 16 skipped, 19 todo, zero failures**. The run used four workers and scoped local permissions for loopback and a temporary Windows junction. PostgreSQL integration remained skipped with all database connection variables unset.
+- Phase 2 worker/SQLite focused regression: **47 passed, 2 skipped**. The two skips are the external PostgreSQL worker-role cases; no database was contacted. The process-local ephemeral seed credential remains non-persistent, and no SQLite `EBUSY` cleanup issue reproduced.
+- Root `pnpm typecheck` and `pnpm lint` passed. Root `pnpm build` passed using `.next-phase4-resume`: Next.js 15.5.29 generated **88/88** static pages; workspace and VS Code extension builds passed. Build-generated edits to `apps/web/next-env.d.ts` and `apps/web/tsconfig.json` were restored.
+
 ## Implemented locally
 
 ### Verification snapshot completeness hardening
@@ -34,7 +42,7 @@
 - The shared synthetic Stripe fixture declared SDK `^16`/16.12 while tests exercised the reviewed `>=17 <18` coupon-removal rule. The fixture now uses `^17`/17.0.0; rule scope was not broadened.
 - Validation: normalized compatibility **4/4**, provider worker **9/9**, legacy scan suite **17/17**, migration/onboarding/first-run/Slack/backend suites **73/73**, OpenAPI resource-budget case **1/1**.
 - Complete regression: **221 files passed, 3 skipped; 1,713 tests passed, 16 skipped, 19 todo, zero failed**. PostgreSQL role integration was skipped with `TEST_POSTGRES_ADMIN_URL` empty; no database was contacted.
-- Full `pnpm typecheck`, `pnpm lint`, and `pnpm build` passed. Next.js generated local config edits during build; those tool-only edits were restored, leaving only intended source changes.
+- Full `pnpm typecheck`, `pnpm lint`, and `pnpm build` passed at the earlier checkpoint. See the dated checkpoint above for updated results.
 - Trusted PostgreSQL worker authorization remains externally unverified. Its local HMAC and SQLite tests passed **25/25**; the PostgreSQL-only integration remains gated on an approved disposable database.
 - Latest local changes after that commit include the compatibility empty-IR fix and fixture alignment; see current branch HEAD after the next focused regression checkpoint.
 

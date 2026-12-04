@@ -18,9 +18,12 @@
 
 ## Verification evidence
 
+- Latest full Vitest (2026-12-05): **227 files passed, 3 skipped; 1,739 passed, 16 skipped, 19 todo, zero failures**. PostgreSQL integration remained gated with connection variables unset. Focused OpenAPI suite passed **14/14**; Phase 2 worker/SQLite suites passed **47 tests, 2 skipped**.
+- Latest root `pnpm typecheck`, `pnpm lint`, and `pnpm build` passed. The build used `.next-phase4-resume`; Next.js 15.5.29 generated **88/88** static pages, and all workspace plus VS Code extension builds passed. Build-generated config edits were restored.
+- Snapshot-scope follow-up is committed as `117f70f5214eaabe148474bf3b5c2fcc8350604e`. The OpenAPI node-budget fix and regression split are in the current local worktree changes and will be recorded in the next commit.
 - Snapshot-scope follow-up: focused verification/migration/proof suites **47 passed, zero failures**; `@apiproof/web` typecheck and changed-file ESLint passed. Recipe scope now excludes VCS/dependency-directory manifests before declaring application dependencies; `FAILED` and insufficient-dependency evidence cannot produce a passing red/green result.
 - Focused policy/export/MCP/VS Code/bounded-persistence regression: **18 passed, zero failures**.
-- Full Vitest: **226 files passed, 3 skipped; 1,735 passed, 16 skipped, 19 todo, zero failures**.
+- Full Vitest at the original Phase 4 closure checkpoint: **226 files passed, 3 skipped; 1,735 passed, 16 skipped, 19 todo, zero failures**; see the latest dated evidence above for updated counts.
 - Root `pnpm typecheck`: passed.
 - Root `pnpm lint`: passed.
 - VS Code extension bundle: passed (`extension.js` 10.5 KB; scanner worker 15.2 MB).

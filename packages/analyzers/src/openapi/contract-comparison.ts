@@ -124,16 +124,25 @@ function operations(doc: Obj, limits: Set<string>): Map<string, Obj> {
   return result;
 }
 
-function markUnsupportedFeatures(value: unknown, limits: Set<string>, budget: { nodes: number }, depth = 0): void {
+function markUnsupportedFeatures(value: unknown, limits: Set<string>, budget: { nodes: number; exhausted?: boolean }, depth = 0): void {
+  if (budget.exhausted) return;
   if (depth > MAX_DEPTH) { limits.add('OPENAPI_DOCUMENT_DEPTH_LIMIT'); return; }
-  if (++budget.nodes > MAX_NODES) { limits.add('OPENAPI_DOCUMENT_NODE_LIMIT'); return; }
-  if (Array.isArray(value)) { for (const child of value) markUnsupportedFeatures(child, limits, budget, depth + 1); return; }
+  if (++budget.nodes > MAX_NODES) { budget.exhausted = true; limits.add('OPENAPI_DOCUMENT_NODE_LIMIT'); return; }
+  if (Array.isArray(value)) {
+    for (const child of value) {
+      markUnsupportedFeatures(child, limits, budget, depth + 1);
+      if (budget.exhausted) return;
+    }
+    return;
+  }
   if (!isObj(value)) return;
-  for (const key of Object.keys(value)) {
+  for (const key in value) {
+    if (!Object.hasOwn(value, key)) continue;
     if (['allOf', 'anyOf', 'oneOf', 'not', 'if', 'then', 'else', 'contains', 'propertyNames', 'dependentSchemas', 'dependentRequired', 'unevaluatedItems', 'minContains', 'maxContains', 'patternProperties', 'additionalProperties', 'unevaluatedProperties', 'discriminator', '$dynamicRef', '$recursiveRef', 'xml', 'encoding', 'headers'].includes(key)) limits.add('OPENAPI_SCHEMA_OR_WIRE_FEATURE_UNSUPPORTED');
     if (key === 'callbacks' || key === 'links') limits.add('OPENAPI_CALLBACK_OR_LINK_UNSUPPORTED');
     if (key === 'webhooks') limits.add('OPENAPI_WEBHOOK_UNSUPPORTED');
     markUnsupportedFeatures(value[key], limits, budget, depth + 1);
+    if (budget.exhausted) return;
   }
 }
 
