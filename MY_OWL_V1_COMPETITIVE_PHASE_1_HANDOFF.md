@@ -19,6 +19,7 @@ Starting commit: `b7af00be1912ba6a5d38ba569e4e9cc2567a8e80`.
 - `docs/postgres-tenant-security-migration.sql` — prepared command-specific policies for the new tables; not executed.
 - `tests/finding-risk-suppression.test.ts` — local persistence, tenant and idempotency tests.
 - `apps/web/src/lib/server/github-pr-compatibility.ts` — offline, disabled-by-default PR advisory.
+- `tests/github-pr-compatibility-exact-sha.test.ts` — exact repository/base/head binding and stale-result rejection tests.
 - `apps/web/src/app/api/internal/provider-intelligence/status/route.ts` — protected calendar output.
 - `apps/web/src/app/api/provider-coverage/route.ts` — authenticated priority coverage output.
 - `.env.example` — documents `APIPROOF_ENABLE_GITHUB_PR_COMPATIBILITY=false`.
@@ -28,7 +29,7 @@ Starting commit: `b7af00be1912ba6a5d38ba569e4e9cc2567a8e80`.
 
 1. Review and commit this local diff only on `codex/v1-competitive-phase-1`.
 2. Run migration `028` only after owner-approved disposable PostgreSQL identity, migration-ledger compatibility, grants, policy read-back and rollback evidence are available.
-3. Build exact-SHA PR compatibility with no GitHub writes until Checks API permissions and idempotency are separately approved.
+3. Extend the exact-SHA contract with approved live changed-file/head acquisition; keep Checks API permissions, GitHub reads/writes and idempotency separately approved.
 4. Add calendar provenance/pagination and a customer-facing read-only surface after the API contract is approved.
 5. Run the full CI-equivalent suite, including PostgreSQL 17.2 jobs, only in an approved disposable/hosted environment.
 

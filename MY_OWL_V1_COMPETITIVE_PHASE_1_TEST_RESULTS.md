@@ -14,6 +14,7 @@ Branch: `codex/v1-competitive-phase-1`
 | Date persistence/calendar projection | PASS | Structured effective date persisted and projected as overdue/scheduled evidence |
 | Priority provider matrix | PASS | Discovery/review/monitor/template states are distinguished; canonical `google-gemini` ID used |
 | PR advisory gate | PASS | Disabled by default; enabled mode remains write-free |
+| Exact-SHA PR contract | PASS locally | 6 tests cover repository/base/head binding, stale baseline/head rejection, invalid SHA rejection and disabled-by-default behavior |
 | Risk scoring and persistence | PASS locally | Migration 028, tenant/session boundary, owner/admin capability, idempotent factor/source replay; persistence tests pass |
 | Suppression persistence | PASS locally | Reversible active/revoked records, atomic conflict handling, tenant/capability denial and append-only events |
 | PostgreSQL policy preparation | PASS statically | RLS enable/revoke in migration 028 and separate command-specific prepared policies; no live read-back |

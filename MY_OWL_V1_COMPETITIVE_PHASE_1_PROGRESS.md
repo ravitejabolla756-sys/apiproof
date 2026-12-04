@@ -26,9 +26,9 @@ Added `provider-deprecation-calendar.ts` and included the calendar in the protec
 
 Existing source-health reporting remains authoritative for `never-run`, `healthy`, `due`, `failing` and `disabled` states. The 304 fix prevents false staleness after successful conditional fetches. Hosted scheduler execution, alert delivery and source availability remain unverified.
 
-### COMP-04 — GitHub PR compatibility: ADVISORY CONTRACT ONLY
+### COMP-04 — GitHub PR compatibility: EXACT-SHA ADVISORY CONTRACT ONLY
 
-Added an offline, feature-gated projection that intersects changed paths with already-authorized findings and computes advisory risk. It cannot call GitHub, publish checks, create PRs, write repositories or authorize merges. A real PR diff/head-SHA integration remains intentionally unimplemented.
+Added an offline, feature-gated exact-SHA projection that requires a valid repository/base/head snapshot, scanned-base equality, optional expected-head equality and sanitized changed paths before intersecting changed paths with already-authorized findings. It cannot call GitHub, publish checks, create PRs, write repositories or authorize merges. Changed-file acquisition and live head verification remain external evidence requirements.
 
 ### COMP-05 — risk scoring: LOCAL PERSISTENCE COMPLETE / POSTGRES ACCEPTANCE BLOCKED
 
@@ -61,7 +61,7 @@ Calendar and coverage projections are exposed only through existing protected re
 ## Remaining blockers
 
 1. Risk scoring and suppression need approved disposable PostgreSQL migration execution, session-backed RLS read-back, grants/role evidence, concurrency tests and rollback evidence. Local SQLite persistence is not production acceptance.
-2. PR compatibility needs exact head/base SHA evidence, changed-file acquisition, stale-result rejection and a separate future GitHub Checks write approval.
+2. PR compatibility still needs live changed-file acquisition and authoritative head verification; Checks API writes, PR reads and repository access remain separately gated.
 3. Calendar needs an explicit event/removal date model, provenance fields and pagination before broad customer exposure.
 4. Existing migration IDs 024–027 remain unresolved historical collisions; they were not changed. New local migration `028` is unique and forward-only, but requires approved database compatibility evidence before execution.
 5. Live scheduler, provider sources, staging PostgreSQL, backup/restore, monitoring and GitHub journey remain unverified.
