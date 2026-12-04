@@ -85,6 +85,13 @@ The full regression suite executed after the test-only seed prerequisite was res
 - Local commit: `0c0a206fd40724d2851463565c29d04279e13e49` (`fix: bind migration verification to reviewed recipe`). Worktree clean after commit.
 - Worker tenant-context design remains fail-closed. The repository still has unresolved migration-history identifiers 024–027 and no independently approved disposable PostgreSQL evidence; no worker SQL or migration was registered.
 
+### SQLite staging-test cleanup — 2026-12-04
+
+- Staging database bootstrap tests previously closed the raw SQLite handle while leaving the process-wide adapter singleton pointing at it, then swallowed database/WAL/SHM removal errors.
+- Teardown now closes through `closeDatabase()`, retries transient filesystem lock errors using bounded `fs.rm` retries, and fails if any database file remains.
+- Validation: `staging-database-bootstrap.test.ts` **6/6 passed**; root test TypeScript check, targeted ESLint, and `git diff --check` passed.
+- Local commit: `4f5f9b4f3df11da1d21d2b2cbc6c5140234d2010`.
+
 ### Proposal regression recovery recheck — 2026-12-04
 
 - Reproduced the three previously identified suites: `proposal-recovery`, `slack-outcomes`, and `proposal-baseline`.
