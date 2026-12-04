@@ -77,3 +77,10 @@ The full regression suite executed after the test-only seed prerequisite was res
 - Closed a contradictory-evidence gap: a snapshot cannot claim `COMPLETE` while any recipe-required file is also listed as skipped. The evaluator maps the invalid contract to `VERIFICATION_INCOMPLETE`.
 - Regression validation: 5 files, **53 tests passed** (`verification-v2`, `migration-verification-boundary`, `migration-proof`, `provider-rule-scope`, `verification-workspace`). `@apiproof/shared` typecheck, targeted ESLint, and `git diff --check` passed.
 - Change is local to the competitive Phase 2 branch; no publication or external actions.
+
+### Proposal regression recovery recheck — 2026-12-04
+
+- Reproduced the three previously identified suites: `proposal-recovery`, `slack-outcomes`, and `proposal-baseline`.
+- Result: **30 failed, 23 passed across 3 files**. The failures share the same guard: `MIGRATION_RECIPE_UNVERIFIED` for synthetic Stripe fixture changes without a digest-bound human-reviewed deterministic recipe. Consequently the tests stop before their expected proposal lifecycle/transport assertions.
+- This is not repaired by synthesizing a reviewed recipe or bypassing verification: doing so would turn unreviewed test data into authorization for a Draft PR path. These tests need a genuine registered reviewed recipe and a snapshot that the production analyzer can prove complete, or need to be redesigned to assert the new fail-closed outcome while retaining separate behavior coverage.
+- No test production guard was weakened. Worker tenant integration remains blocked on authoritative migration history for IDs 024–027 and disposable PostgreSQL evidence; no database SQL was registered or executed.
