@@ -30,13 +30,13 @@ Existing source-health reporting remains authoritative for `never-run`, `healthy
 
 Added an offline, feature-gated projection that intersects changed paths with already-authorized findings and computes advisory risk. It cannot call GitHub, publish checks, create PRs, write repositories or authorize merges. A real PR diff/head-SHA integration remains intentionally unimplemented.
 
-### COMP-05 — risk scoring: POLICY ONLY
+### COMP-05 — risk scoring: LOCAL PERSISTENCE COMPLETE / POSTGRES ACCEPTANCE BLOCKED
 
-Added deterministic, explainable score/band calculation using reviewed severity, confidence, evidence coverage, static/dynamic evidence and overdue date. No score is persisted or used to change finding status.
+Added deterministic, explainable score/band calculation using reviewed severity, confidence, evidence coverage, static/dynamic evidence and overdue date. Migration `028` adds immutable risk-assessment rows with policy version, factors, source digest, scan linkage and workspace/idempotency keys. The tenant-bound service requires a live session context and `provider_rules:review`; replay with changed factors or source digest fails closed. Risk assessment storage does not change finding lifecycle status.
 
-### COMP-06 — finding dismissal/suppression: POLICY ONLY
+### COMP-06 — finding dismissal/suppression: LOCAL PERSISTENCE COMPLETE / POSTGRES ACCEPTANCE BLOCKED
 
-Added a tenant/role/reason/expiry policy boundary. It performs no mutation. Persistent suppression, reversible events, RLS and API/UI integration remain blocked on approved migration identity and PostgreSQL evidence.
+Added tenant/role/reason/expiry policy validation plus migration `028` tables for reversible suppressions and append-only triage events. The service requires session-backed tenant context, owner/admin `provider_rules:review`, atomic active-suppression conflict handling and idempotent suppression/unsuppression events. No finding lifecycle status is silently changed. API/UI integration remains a later task.
 
 ### COMP-07 — priority provider coverage: PARTIAL / EXPOSED
 
@@ -48,20 +48,22 @@ Calendar and coverage projections are exposed only through existing protected re
 
 ## Verification
 
-- Focused Phase 1/provider suite after the final fixture correction: **5 files, 48 tests passed**.
-- Full seeded Vitest run: **208 files passed, 3 skipped; 1,620 passed, 16 skipped, 19 TODO** before the final fixture correction. The only failure was the new coverage test using shorthand `gemini` after the implementation correctly adopted canonical `google-gemini`; the corrected focused suite is green. The full suite was not rerun after this test-only correction.
+- Focused Phase 1/provider suite before persistence hardening: **5 files, 48 tests passed**.
+- Persistence and RLS static suite after hardening: **2 files, 5 tests passed**.
+- Phase 1 plus migration compatibility regression: **3 files, 28 tests passed**.
+- Full single-worker Vitest run before the final session/policy hardening: **210 files passed, 3 skipped; 1,624 passed, 16 skipped, 19 TODO**. The unconstrained parallel run is not valid evidence because shared SQLite fixtures raced (`MISSING_LOCAL_SEED_PASSWORD`/`EBUSY`); the sequential run passed.
 - Repository-wide TypeScript: **PASS** (`pnpm typecheck`).
 - Repository-wide ESLint: **PASS**, zero warnings (`pnpm lint`).
 - Production build: **PASS**, Next.js compiled and generated 87 static pages.
-- PostgreSQL: **not run in this local worktree**; no database access was attempted.
+- PostgreSQL tenant/RLS/grants/worker execution: **not run in this local worktree**; no database access was attempted. Candidate policy SQL is prepared but not applied.
 - Hosted CI: **not run for this local branch**; no publication was authorized.
 
 ## Remaining blockers
 
-1. Risk scoring and suppression need versioned append-only persistence, tenant/RLS policy and authorization tests.
+1. Risk scoring and suppression need approved disposable PostgreSQL migration execution, session-backed RLS read-back, grants/role evidence, concurrency tests and rollback evidence. Local SQLite persistence is not production acceptance.
 2. PR compatibility needs exact head/base SHA evidence, changed-file acquisition, stale-result rejection and a separate future GitHub Checks write approval.
 3. Calendar needs an explicit event/removal date model, provenance fields and pagination before broad customer exposure.
-4. Existing migration IDs 024–027 remain unresolved; no new migration was added.
+4. Existing migration IDs 024–027 remain unresolved historical collisions; they were not changed. New local migration `028` is unique and forward-only, but requires approved database compatibility evidence before execution.
 5. Live scheduler, provider sources, staging PostgreSQL, backup/restore, monitoring and GitHub journey remain unverified.
 
 Production remains **NO-GO**.

@@ -8,6 +8,7 @@ const rlsMigrationFiles = [
   'google-oauth-migration.ts',
   'github-login-migration.ts',
   'member-revocation-migration.ts',
+  'finding-risk-suppression-migration.ts',
 ];
 
 describe('SEC-01 PostgreSQL RLS static inventory', () => {

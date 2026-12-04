@@ -7,6 +7,7 @@ const rlsMigrationFiles = [
   'google-oauth-migration.ts',
   'github-login-migration.ts',
   'member-revocation-migration.ts',
+  'finding-risk-suppression-migration.ts',
 ];
 
 export interface PostgresSecurityStaticReport {

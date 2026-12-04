@@ -4,7 +4,7 @@
 
 The application selects PostgreSQL when `DATABASE_URL` or `APIPROOF_DATABASE_URL` is configured and creates a pooled `PostgresDatabaseAdapter`. The migrator and application currently share that adapter boundary; source inspection does not establish distinct PostgreSQL database roles or effective grants.
 
-Current migration code revokes default access from `PUBLIC`, `anon`, and `authenticated` for selected sensitive tables and enables RLS on those tables. SEC-01 separately records that no explicit tenant `CREATE POLICY` or `FORCE ROW LEVEL SECURITY` definitions were found in the inspected source.
+Current migration code revokes default access from `PUBLIC`, `anon`, and `authenticated` for selected sensitive tables and enables RLS on those tables, including the new risk and triage tables in migration `028`. The candidate policy SQL is local preparation only; effective role grants and policy read-back remain unavailable.
 
 The source-level TLS boundary rejects remote `sslmode=disable` connections and requires certificate validation for non-local connections. No connection string, password, role secret, or live grant state was inspected.
 

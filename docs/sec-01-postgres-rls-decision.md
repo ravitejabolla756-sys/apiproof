@@ -8,8 +8,9 @@ The integration branch contains workspace-scoped tables and application-level au
 - `google_oauth_states` and `google_oauth_accounts` in `google-oauth-migration.ts`.
 - `github_login_oauth_states` and `github_oauth_accounts` in `github-login-migration.ts`.
 - `workspace_member_revocation_requests` and `workspace_security_audit_events` in `member-revocation-migration.ts`.
+- `finding_risk_assessments`, `finding_suppressions`, and `finding_triage_events` in the new local migration `028`.
 
-The static inventory confirms `ENABLE ROW LEVEL SECURITY` and `REVOKE ALL ... FROM PUBLIC, anon, authenticated` are present in those migration paths. It also confirms that no `CREATE POLICY`, `FORCE ROW LEVEL SECURITY`, or `SECURITY DEFINER` tenant policy implementation is currently present in the inspected integration sources. This is a gap to resolve, not evidence of acceptance.
+The static inventory confirms `ENABLE ROW LEVEL SECURITY` and `REVOKE ALL ... FROM PUBLIC, anon, authenticated` are present in those migration paths. The candidate `docs/postgres-tenant-security-migration.sql` now contains rerunnable, command-specific policies for the three new tables: risk assessments and triage events are SELECT/INSERT only, while suppressions additionally allow UPDATE for revocation. This is prepared SQL only; no policy has been applied to a live database or accepted through read-back.
 
 The main application migrator is SQLite-oriented for local execution and contains migration IDs through the existing integration history. Migrations 024–027 remain unresolved collisions and were not changed.
 

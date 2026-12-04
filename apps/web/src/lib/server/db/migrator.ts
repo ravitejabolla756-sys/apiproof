@@ -12,6 +12,7 @@ import { providerChangeMonitorMigrations } from './provider-change-monitor-migra
 import { skipDefaultSeed } from './seed-policy.js';
 import { validateMigrationHistory } from './migration-compatibility.js';
 import { memberRevocationMigrations } from './member-revocation-migration.js';
+import { findingRiskSuppressionMigrations } from './finding-risk-suppression-migration.js';
 
 export const migrations: Migration[] = [
   {
@@ -493,6 +494,7 @@ export const migrations: Migration[] = [
   ...googleOAuthMigrations,
   ...githubLoginMigrations,
   ...memberRevocationMigrations,
+  ...findingRiskSuppressionMigrations,
 ];
 
 async function runMigrationsUnlocked(db: DatabaseAdapter): Promise<MigrationRecord[]> {

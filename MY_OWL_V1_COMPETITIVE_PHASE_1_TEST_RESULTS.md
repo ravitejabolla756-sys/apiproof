@@ -14,8 +14,9 @@ Branch: `codex/v1-competitive-phase-1`
 | Date persistence/calendar projection | PASS | Structured effective date persisted and projected as overdue/scheduled evidence |
 | Priority provider matrix | PASS | Discovery/review/monitor/template states are distinguished; canonical `google-gemini` ID used |
 | PR advisory gate | PASS | Disabled by default; enabled mode remains write-free |
-| Risk scoring policy | PASS | Deterministic score, band and factor explanations |
-| Suppression policy | PASS | Workspace, role, reason and future-expiry checks |
+| Risk scoring and persistence | PASS locally | Migration 028, tenant/session boundary, owner/admin capability, idempotent factor/source replay; persistence tests pass |
+| Suppression persistence | PASS locally | Reversible active/revoked records, atomic conflict handling, tenant/capability denial and append-only events |
+| PostgreSQL policy preparation | PASS statically | RLS enable/revoke in migration 028 and separate command-specific prepared policies; no live read-back |
 | Repository TypeScript | PASS | `pnpm typecheck` |
 | Repository ESLint | PASS | `pnpm lint`, zero warnings |
 | Production build | PASS | `pnpm build`; Next.js build completed and 87 static pages generated |
@@ -24,7 +25,7 @@ The full seeded run reached **208 files passed, 3 skipped; 1,620 passed, 16 skip
 
 ## Not run / not established
 
-- PostgreSQL tenant/RLS/grant/worker integration in this worktree: not run; no database access.
+- PostgreSQL tenant/RLS/grant/worker integration in this worktree: not run; no database access. The prepared policy SQL remains unapplied.
 - Hosted GitHub Actions for this branch: not run; branch was not pushed.
 - Live GitHub PR webhook, Checks API, OAuth, App installation, repository writes and worker journey: not run.
 - Live provider-source fetches, cron delivery and alerting: not run.
@@ -32,4 +33,4 @@ The full seeded run reached **208 files passed, 3 skipped; 1,620 passed, 16 skip
 
 ## Scope note
 
-The successful local checks prove compilation and deterministic local contracts only. They do not replace hosted CI, disposable staging, real PostgreSQL evidence, live integration evidence or production approval.
+The latest single-worker full run reached **210 files passed, 3 skipped; 1,624 passed, 16 skipped and 19 TODO**. A parallel full run is invalid evidence because shared SQLite fixture files raced; it produced 413 setup/locking failures. The sequential run passed. The persistence/RLS static suite was rerun after session/policy hardening and passed **2 files, 5 tests**. These local checks do not replace hosted CI, disposable staging, real PostgreSQL evidence, live integration evidence or production approval.

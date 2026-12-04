@@ -196,16 +196,87 @@ BEGIN
     $policy$;
   END IF;
 
-  FOREACH table_name IN ARRAY ARRAY['scans', 'findings', 'migrations', 'pull_requests'] LOOP
+  FOREACH table_name IN ARRAY ARRAY[
+    'scans', 'findings', 'migrations', 'pull_requests'
+  ] LOOP
     IF to_regclass(format('public.%I', table_name)) IS NOT NULL THEN
       EXECUTE format($policy$
         CREATE POLICY apiproof_%1$I_member ON public.%1$I
         FOR ALL
-        USING (apiproof_security.has_repository_access(%1$I.repository_id))
-        WITH CHECK (apiproof_security.has_repository_access(%1$I.repository_id))
+        USING (%1$I.workspace_id = current_setting('app.workspace_id', true)
+               AND apiproof_security.has_repository_access(%1$I.repository_id))
+        WITH CHECK (%1$I.workspace_id = current_setting('app.workspace_id', true)
+                    AND apiproof_security.has_repository_access(%1$I.repository_id))
       $policy$, table_name);
     END IF;
   END LOOP;
+END $$;
+
+-- Risk assessments and triage events are append-only from the application
+-- role. Suppressions may be inserted and revoked, but never deleted. Keep
+-- these policies separate from the broad repository-owned FOR ALL policy so
+-- audit records cannot accidentally gain UPDATE/DELETE access.
+DO $$
+BEGIN
+  IF to_regclass('public.finding_risk_assessments') IS NOT NULL THEN
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'finding_risk_assessments' AND policyname = 'apiproof_finding_risk_assessments_select') THEN
+      EXECUTE $policy$
+        CREATE POLICY apiproof_finding_risk_assessments_select ON public.finding_risk_assessments
+        FOR SELECT USING (workspace_id = current_setting('app.workspace_id', true)
+                          AND apiproof_security.has_repository_access(repository_id))
+      $policy$;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'finding_risk_assessments' AND policyname = 'apiproof_finding_risk_assessments_insert') THEN
+      EXECUTE $policy$
+        CREATE POLICY apiproof_finding_risk_assessments_insert ON public.finding_risk_assessments
+        FOR INSERT WITH CHECK (workspace_id = current_setting('app.workspace_id', true)
+                               AND apiproof_security.has_repository_access(repository_id))
+      $policy$;
+    END IF;
+  END IF;
+
+  IF to_regclass('public.finding_triage_events') IS NOT NULL THEN
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'finding_triage_events' AND policyname = 'apiproof_finding_triage_events_select') THEN
+      EXECUTE $policy$
+        CREATE POLICY apiproof_finding_triage_events_select ON public.finding_triage_events
+        FOR SELECT USING (workspace_id = current_setting('app.workspace_id', true)
+                          AND apiproof_security.has_repository_access(repository_id))
+      $policy$;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'finding_triage_events' AND policyname = 'apiproof_finding_triage_events_insert') THEN
+      EXECUTE $policy$
+        CREATE POLICY apiproof_finding_triage_events_insert ON public.finding_triage_events
+        FOR INSERT WITH CHECK (workspace_id = current_setting('app.workspace_id', true)
+                               AND apiproof_security.has_repository_access(repository_id))
+      $policy$;
+    END IF;
+  END IF;
+
+  IF to_regclass('public.finding_suppressions') IS NOT NULL THEN
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'finding_suppressions' AND policyname = 'apiproof_finding_suppressions_select') THEN
+      EXECUTE $policy$
+        CREATE POLICY apiproof_finding_suppressions_select ON public.finding_suppressions
+        FOR SELECT USING (workspace_id = current_setting('app.workspace_id', true)
+                          AND apiproof_security.has_repository_access(repository_id))
+      $policy$;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'finding_suppressions' AND policyname = 'apiproof_finding_suppressions_insert') THEN
+      EXECUTE $policy$
+        CREATE POLICY apiproof_finding_suppressions_insert ON public.finding_suppressions
+        FOR INSERT WITH CHECK (workspace_id = current_setting('app.workspace_id', true)
+                               AND apiproof_security.has_repository_access(repository_id))
+      $policy$;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'finding_suppressions' AND policyname = 'apiproof_finding_suppressions_update') THEN
+      EXECUTE $policy$
+        CREATE POLICY apiproof_finding_suppressions_update ON public.finding_suppressions
+        FOR UPDATE USING (workspace_id = current_setting('app.workspace_id', true)
+                          AND apiproof_security.has_repository_access(repository_id))
+        WITH CHECK (workspace_id = current_setting('app.workspace_id', true)
+                    AND apiproof_security.has_repository_access(repository_id))
+      $policy$;
+    END IF;
+  END IF;
 END $$;
 
 -- Activity and billing webhook rows are workspace-scoped only after their

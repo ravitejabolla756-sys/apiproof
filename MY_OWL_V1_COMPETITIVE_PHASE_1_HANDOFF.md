@@ -14,6 +14,10 @@ Starting commit: `b7af00be1912ba6a5d38ba569e4e9cc2567a8e80`.
 - `apps/web/src/lib/server/provider-coverage-priority.ts` — canonical priority matrix.
 - `apps/web/src/lib/server/provider-risk-score.ts` — deterministic advisory risk score.
 - `apps/web/src/lib/server/finding-suppression-policy.ts` — policy-only tenant/role/reason/expiry gate.
+- `apps/web/src/lib/server/db/finding-risk-suppression-migration.ts` — unique forward-only migration `028` for risk, suppression and triage storage.
+- `apps/web/src/lib/server/finding-risk-suppression.ts` — session-backed tenant/capability persistence service with idempotency and reversible triage.
+- `docs/postgres-tenant-security-migration.sql` — prepared command-specific policies for the new tables; not executed.
+- `tests/finding-risk-suppression.test.ts` — local persistence, tenant and idempotency tests.
 - `apps/web/src/lib/server/github-pr-compatibility.ts` — offline, disabled-by-default PR advisory.
 - `apps/web/src/app/api/internal/provider-intelligence/status/route.ts` — protected calendar output.
 - `apps/web/src/app/api/provider-coverage/route.ts` — authenticated priority coverage output.
@@ -22,12 +26,12 @@ Starting commit: `b7af00be1912ba6a5d38ba569e4e9cc2567a8e80`.
 
 ## Required next goal
 
-1. Review this local diff and commit it only on `codex/v1-competitive-phase-1`.
-2. Add persistent risk assessments and reversible suppressions only after owner-approved migration identity and disposable PostgreSQL evidence.
-3. Build an exact-SHA PR compatibility path with no GitHub writes until a separate authorization covers Checks API permissions and idempotency.
+1. Review and commit this local diff only on `codex/v1-competitive-phase-1`.
+2. Run migration `028` only after owner-approved disposable PostgreSQL identity, migration-ledger compatibility, grants, policy read-back and rollback evidence are available.
+3. Build exact-SHA PR compatibility with no GitHub writes until Checks API permissions and idempotency are separately approved.
 4. Add calendar provenance/pagination and a customer-facing read-only surface after the API contract is approved.
 5. Run the full CI-equivalent suite, including PostgreSQL 17.2 jobs, only in an approved disposable/hosted environment.
 
 ## Release decision
 
-Production remains **NO-GO**. Phase 1 local evidence does not authorize publication, staging deployment, production migration, paid billing, live GitHub writes or provider activation.
+Production remains **NO-GO**. Phase 1 local evidence does not authorize publication, staging deployment, production migration, paid billing, live GitHub writes or provider activation. PostgreSQL acceptance remains `BLOCKED_EXTERNAL`.
