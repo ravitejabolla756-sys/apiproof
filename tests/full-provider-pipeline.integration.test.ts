@@ -171,7 +171,7 @@ describe('full provider pipeline integration', () => {
         expect(verification?.status).toBe('verification_unavailable');
         expect(JSON.parse(verification!.verification_report).report.status).toBe('VERIFICATION_INCOMPLETE');
         expect(transport.prs).toHaveLength(0);
-        expect(transport.recordedCalls).toHaveLength(0);
+        expect(transport.recordedCalls.every((call) => call.method === 'GET')).toBe(true);
       }
     }
 

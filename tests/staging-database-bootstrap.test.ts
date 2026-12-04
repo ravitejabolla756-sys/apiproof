@@ -1,9 +1,10 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { initDatabase } from '../apps/web/src/lib/server/db/index.js';
+import { closeDatabase, initDatabase } from '../apps/web/src/lib/server/db/index.js';
 import { runMigrations } from '../apps/web/src/lib/server/db/migrator.js';
 import { skipDefaultSeed } from '../apps/web/src/lib/server/db/seed-policy.js';
 import { SqliteDatabaseAdapter } from '../apps/web/src/lib/server/db/sqlite-adapter.js';
@@ -28,11 +29,14 @@ function restoreSkip(): void {
   else process.env.APIPROOF_SKIP_DEFAULT_SEED = originalSkip;
 }
 
-afterEach(() => {
+afterEach(async () => {
+  await closeDatabase();
   restoreSkip();
   for (const dbPath of tempPaths.splice(0)) {
     for (const suffix of ['', '-wal', '-shm']) {
-      try { fs.rmSync(`${dbPath}${suffix}`, { force: true }); } catch { /* test cleanup */ }
+      const target = `${dbPath}${suffix}`;
+      await rm(target, { force: true, maxRetries: 5, retryDelay: 50 });
+      if (fs.existsSync(target)) throw new Error('STAGING_TEST_DATABASE_CLEANUP_FAILED');
     }
   }
 });
@@ -43,7 +47,6 @@ describe('safe staging database seed policy', () => {
     const db = initDatabase(tempDbPath());
     expect(db.prepare('SELECT COUNT(*) AS count FROM users').get()).toEqual({ count: 1 });
     expect(db.prepare("SELECT COUNT(*) AS count FROM repositories WHERE name = 'apiproof-github-fixture'").get()).toEqual({ count: 1 });
-    db.close();
   });
 
   it('creates the complete schema without default records when enabled', async () => {
@@ -57,7 +60,6 @@ describe('safe staging database seed policy', () => {
     expect(applied.length).toBeGreaterThan(0);
     expect(db.prepare('SELECT COUNT(*) AS count FROM _apiproof_migrations').get()).not.toEqual({ count: 0 });
     expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'findings'").get()).toBeTruthy();
-    db.close();
   });
 
   it('enables skipping only for the exact lowercase true literal', () => {
@@ -76,7 +78,6 @@ describe('safe staging database seed policy', () => {
     expect(first.length).toBeGreaterThan(0);
     expect(second).toEqual([]);
     expect(db.prepare('SELECT COUNT(*) AS count FROM users').get()).toEqual({ count: 0 });
-    db.close();
   });
 
   it('fails closed unless staging guards and controlled inputs are present', () => {
@@ -119,6 +120,5 @@ describe('safe staging database seed policy', () => {
       github_repository_id: STAGING_REPOSITORY.githubRepositoryId,
       default_branch: STAGING_REPOSITORY.defaultBranch,
     });
-    db.close();
   });
 });

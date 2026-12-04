@@ -10,7 +10,7 @@ const usage = (overrides: Partial<CompatibilityUsage> = {}): CompatibilityUsage 
 const proof = (changed: Partial<CompatibilityUsage> = {}) => evaluateCompatibility({ providerId: 'openai', packageName: 'openai', resolvedVersion: '4.2.0', usages: [usage(changed)], completeEvidence: true }, COMPATIBILITY_FIXTURES[0], { compatibilityProviders: new Set(['openai']) });
 const gates = [{ name: 'build' as const, passed: true, outputDigest: 'a'.repeat(64) }, { name: 'typecheck' as const, passed: true, outputDigest: 'b'.repeat(64) }, { name: 'test' as const, passed: true, outputDigest: 'c'.repeat(64) }] as const;
 const snapshot = (overrides: Record<string, unknown> = {}) => ({ sourceSha: 'd'.repeat(64), recipeId: 'migration/openai/fixture-openai-parameter/v1', requiredScope: ['src/chat.ts'], discoveredFiles: ['src/chat.ts'], retrievedFiles: ['src/chat.ts'], analyzedFiles: ['src/chat.ts'], skippedFiles: [], inaccessibleFiles: [], parserFailures: [], retrievalTruncated: false, dependencyEvidence: 'SUFFICIENT', dependencyVersions: [{ packageName: 'openai', manifest: 'package.json', declaredVersion: '^4.2.0', resolvedVersion: '4.2.0', versionSource: 'lockfile', lockfile: 'pnpm-lock.yaml' }], limitations: [], unresolvedLimitations: [], completeness: 'COMPLETE', ...overrides });
-const base = (overrides: Record<string, unknown> = {}) => ({ verificationId: 'verify-1', repositoryId: 'repo-1', baselineSha: 'd'.repeat(64), changeId: 'fixture-openai-parameter', beforeProof: proof(), afterProof: proof({ id: 'u2', operation: 'embeddings.create', parameter: undefined }), snapshotEvidence: snapshot(), patch: { applied: true, patchDigest: 'e'.repeat(64), targetFiles: ['src/chat.ts'], sourceDigests: { 'src/chat.ts': 'f'.repeat(64) }, resultingDigests: { 'src/chat.ts': '0'.repeat(64) } }, gates, ...overrides });
+const base = (overrides: Record<string, unknown> = {}) => ({ verificationId: 'verify-1', repositoryId: 'repo-1', baselineSha: 'd'.repeat(64), changeId: 'fixture-openai-parameter', expectedRecipeId: 'migration/openai/fixture-openai-parameter/v1', beforeProof: proof(), afterProof: proof({ id: 'u2', operation: 'embeddings.create', parameter: undefined }), snapshotEvidence: snapshot(), patch: { applied: true, patchDigest: 'e'.repeat(64), targetFiles: ['src/chat.ts'], sourceDigests: { 'src/chat.ts': 'f'.repeat(64) }, resultingDigests: { 'src/chat.ts': '0'.repeat(64) } }, gates, ...overrides });
 
 describe('provider-neutral red/green verification', () => {
   it('passes only when before, patch, after, and all gates are proven', () => {
@@ -73,6 +73,12 @@ describe('provider-neutral red/green verification', () => {
     }
   });
 
+  it('rejects a snapshot whose recipe identity differs from the verified recipe', () => {
+    const result = evaluateRedGreenVerification(base({ snapshotEvidence: snapshot({ recipeId: 'migration/openai/another-change/v1' }) }) as never);
+    expect(result.status).toBe('VERIFICATION_INCOMPLETE');
+    expect(result.reasonCodes).toContain('SNAPSHOT_RECIPE_MISMATCH');
+  });
+
   it('requires every recipe-scoped source to be analyzed and rejects residual incompatibility', () => {
     const missing = evaluateRedGreenVerification(base({ snapshotEvidence: snapshot({ requiredScope: ['src/chat.ts', 'src/wrapper.ts'], completeness: 'INCOMPLETE', limitations: ['required source missing'] }) }) as never);
     expect(missing.status).toBe('VERIFICATION_INCOMPLETE');
@@ -103,6 +109,14 @@ describe('provider-neutral red/green verification', () => {
       snapshotEvidence: snapshot({ discoveredFiles: ['README.md', 'docs/architecture.md', 'src/chat.ts'], skippedFiles: ['README.md', 'docs/architecture.md'] }),
     }) as never);
     expect(result.status).toBe('VERIFICATION_PASSED');
+  });
+
+  it('rejects contradictory complete evidence that marks a required source as skipped', () => {
+    const result = evaluateRedGreenVerification(base({
+      snapshotEvidence: snapshot({ skippedFiles: ['src/chat.ts'] }),
+    }) as never);
+    expect(result.status).toBe('VERIFICATION_INCOMPLETE');
+    expect(result.reasonCodes).toContain('SNAPSHOT_EVIDENCE_INVALID');
   });
 
   it('treats an analysis resource limit as incomplete', () => {

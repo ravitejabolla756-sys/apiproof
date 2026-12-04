@@ -175,7 +175,7 @@ describe('APIProof Web Application Backend & Engine Integration', () => {
   });
 
   describe('5. Safe GitHub Proposal Creation Service', () => {
-    it('creates draft PR proposal through safety boundary and records PR in database', async () => {
+    it('blocks draft PR creation when the migration has no digest-bound reviewed recipe', async () => {
       const user = createUser('proposer@example.com', 'pass1234!', 'Propose Tester');
       await grantTestProposalEntitlement((await getDefaultWorkspaceForUser(user.id)).id);
       const repoId = 'repo_prop_test';
@@ -189,39 +189,9 @@ describe('APIProof Web Application Backend & Engine Integration', () => {
       const finding = scanResult.findings.find((f) => f.changeId === 'stripe-subscription-coupon-removed')!;
       const migration = await generateMigrationForFinding(finding.id, user.id);
 
-      const proposal = await createGitHubProposal(migration.id, user.id);
-
-      expect(proposal.pullRequestId).toMatch(/^pr_/);
-      expect(proposal.state).toBe('draft');
-      expect(proposal.humanReviewRequired).toBe(true);
-      expect(proposal.autoMergeEnabled).toBe(false);
-      expect(proposal.branchName).toMatch(/^apiproof\/stripe-subscription-coupon-removed\//);
-      expect(proposal.baseBranch).toBe('main');
-
-      // Verify persisted in pull_requests table
-      const storedPR = db.prepare('SELECT * FROM pull_requests WHERE id = ?').get(proposal.pullRequestId) as { number: number } | undefined;
-      expect(storedPR).toBeDefined();
-      expect(storedPR?.number).toBe(proposal.number);
-
-      // Verify statuses updated
-      const updatedMigration = db.prepare('SELECT status FROM migrations WHERE id = ?').get(migration.id) as { status: string } | undefined;
-      expect(updatedMigration?.status).toBe('pr_created');
-
-      const updatedFinding = db.prepare('SELECT status FROM findings WHERE id = ?').get(finding.id) as { status: string } | undefined;
-      expect(updatedFinding?.status).toBe('pr_created');
-
-      const verifiedMigration = db.prepare('SELECT patch_content, patch_diff, patch_digest, verification_report FROM migrations WHERE id = ?').get(migration.id) as { patch_content: string; patch_diff: string; patch_digest: string; verification_report: string };
-      const resultingFiles = JSON.parse(verifiedMigration.patch_content) as Record<string, string>;
-      expect(resultingFiles['src/billing.ts']).toContain('discounts: [{ coupon: couponId }]');
-      expect(resultingFiles['src/billing.ts']).toContain('import Stripe');
-      expect(resultingFiles['src/billing.ts']).not.toContain('--- a/');
-      expect(verifiedMigration.patch_diff).toContain('--- a/src/billing.ts');
-      const evidence = JSON.parse(verifiedMigration.verification_report) as { baselineSha: string; patchDigest: string; report: { status: string }; evidence: { patchApplied: boolean; typecheckPassed: boolean; testsPassed: boolean; contractPassed: boolean; targetFiles: string[] } };
-      expect(evidence.baselineSha).toBe((db.prepare('SELECT sha FROM scans WHERE id = (SELECT scan_id FROM findings WHERE id = ?)').get(finding.id) as { sha: string }).sha);
-      expect(evidence.patchDigest).toBe(verifiedMigration.patch_digest);
-      expect(evidence.report.status).toBe('VERIFICATION_PASSED');
-      expect(evidence.evidence).toMatchObject({ patchApplied: true, typecheckPassed: true, testsPassed: true, contractPassed: true });
-      expect(evidence.evidence.targetFiles).toEqual(['src/billing.ts']);
+      await expect(createGitHubProposal(migration.id, user.id)).rejects.toThrow('MIGRATION_RECIPE_UNVERIFIED');
+      expect(db.prepare('SELECT COUNT(*) AS count FROM pull_requests WHERE migration_id = ?').get(migration.id)).toEqual({ count: 0 });
+      expect(db.prepare('SELECT status FROM migrations WHERE id = ?').get(migration.id)).toEqual({ status: 'verification_failed' });
     });
   });
 });

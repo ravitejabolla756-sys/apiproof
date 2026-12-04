@@ -246,9 +246,9 @@ describe('Phase 9A — First-Run UX Improvements', () => {
   });
 
   // -------------------------------------------------------------------------
-  // TEST G & H: Target Branch Canonical Alignment & Draft PR Safety Invariants
+  // TEST G & H: Target Branch Canonical Alignment & fail-closed recipe safety
   // -------------------------------------------------------------------------
-  it('TEST G & H: Canonical target branch matches apiproof/<change-id>/<prefix> and Draft PR safety invariants are enforced', async () => {
+  it('TEST G & H: Canonical planned branch is stable and missing reviewed recipe blocks Draft PR creation', async () => {
     const user = await createUserAsync('branch-user@apiproof.test', 'SecurePass123!#$', 'Branch User');
     const workspace = await getDefaultWorkspaceForUser(user.id);
     await grantTestProposalEntitlement(workspace.id);
@@ -275,22 +275,7 @@ describe('Phase 9A — First-Run UX Improvements', () => {
     expect(migration.targetBranch).toBe(expectedBranch);
     expect(migration.target_branch).toBe(expectedBranch);
 
-    // 2. Propose Draft PR with createGitHubProposal
-    const proposalResult = await createGitHubProposal(migration.id, user.id);
-
-    expect(proposalResult).toBeDefined();
-    expect(proposalResult.number).toBe(1);
-    expect(proposalResult.branchName).toBe(expectedBranch);
-    expect(proposalResult.url).toContain('/pull/1');
-
-    // Confirm DB record has draft state, base main, and canonical branch name
-    const prRow = await db.queryOne<{ branch_name: string; base_branch: string; state: string }>(`
-      SELECT branch_name, base_branch, state FROM pull_requests WHERE migration_id = ?
-    `, [migration.id]);
-
-    expect(prRow).toBeDefined();
-    expect(prRow?.branch_name).toBe(expectedBranch);
-    expect(prRow?.base_branch).toBe('main');
-    expect(prRow?.state).toBe('draft');
+    await expect(createGitHubProposal(migration.id, user.id)).rejects.toThrow('MIGRATION_RECIPE_UNVERIFIED');
+    expect(await db.queryOne('SELECT id FROM pull_requests WHERE migration_id = ?', [migration.id])).toBeUndefined();
   });
 });

@@ -71,3 +71,39 @@ The full regression suite executed after the test-only seed prerequisite was res
 - No live GitHub scan, branch, commit, Draft PR, or webhook was performed.
 - No external AI model was called.
 - Local FakeSandbox and fake transports remain test evidence only.
+
+### Snapshot completeness contract follow-up — 2026-12-04
+
+- Closed a contradictory-evidence gap: a snapshot cannot claim `COMPLETE` while any recipe-required file is also listed as skipped. The evaluator maps the invalid contract to `VERIFICATION_INCOMPLETE`.
+- Regression validation: 5 files, **53 tests passed** (`verification-v2`, `migration-verification-boundary`, `migration-proof`, `provider-rule-scope`, `verification-workspace`). `@apiproof/shared` typecheck, targeted ESLint, and `git diff --check` passed.
+- Change is local to the competitive Phase 2 branch; no publication or external actions.
+
+### Reviewed recipe identity binding — 2026-12-04
+
+- The red/green evaluator now compares snapshot `recipeId` with the independently resolved digest-bound recipe identity supplied by the live verifier. A mismatch returns `VERIFICATION_INCOMPLETE` with `SNAPSHOT_RECIPE_MISMATCH`.
+- Focused validation: 5 files, **54/54 tests passed**. Shared and web TypeScript checks passed; targeted ESLint and `git diff --check` passed.
+- Local commit: `0c0a206fd40724d2851463565c29d04279e13e49` (`fix: bind migration verification to reviewed recipe`). Worktree clean after commit.
+- Worker tenant-context design remains fail-closed. The repository still has unresolved migration-history identifiers 024–027 and no independently approved disposable PostgreSQL evidence; no worker SQL or migration was registered.
+
+### SQLite staging-test cleanup — 2026-12-04
+
+- Staging database bootstrap tests previously closed the raw SQLite handle while leaving the process-wide adapter singleton pointing at it, then swallowed database/WAL/SHM removal errors.
+- Teardown now closes through `closeDatabase()`, retries transient filesystem lock errors using bounded `fs.rm` retries, and fails if any database file remains.
+- Validation: `staging-database-bootstrap.test.ts` **6/6 passed**; root test TypeScript check, targeted ESLint, and `git diff --check` passed.
+- Local commit: `4f5f9b4f3df11da1d21d2b2cbc6c5140234d2010`.
+
+### Proposal regression recovery recheck — 2026-12-04
+
+- Reproduced the three previously identified suites: `proposal-recovery`, `slack-outcomes`, and `proposal-baseline`.
+- Result: **30 failed, 23 passed across 3 files**. The failures share the same guard: `MIGRATION_RECIPE_UNVERIFIED` for synthetic Stripe fixture changes without a digest-bound human-reviewed deterministic recipe. Consequently the tests stop before their expected proposal lifecycle/transport assertions.
+- This is not repaired by synthesizing a reviewed recipe or bypassing verification: doing so would turn unreviewed test data into authorization for a Draft PR path. These tests need a genuine registered reviewed recipe and a snapshot that the production analyzer can prove complete, or need to be redesigned to assert the new fail-closed outcome while retaining separate behavior coverage.
+- No test production guard was weakened. Worker tenant integration remains blocked on authoritative migration history for IDs 024–027 and disposable PostgreSQL evidence; no database SQL was registered or executed.
+
+### Full regression recovery — 2026-12-04
+
+- Corrected recipe identity validation to retain underscore-bearing catalog change IDs while preserving exact provider/change/digest binding.
+- Reordered proposal preflight so read-only repository identity and default-branch checks happen before expensive verification; invalid repository state remains specifically classified and no write path is reached.
+- Reworked stale synthetic proposal tests to assert the fail-closed missing-recipe/incomplete-snapshot outcome with zero PR writes. Slack outcome tests now seed a test-only, digest-bound persisted proof contract; they do not invoke proposal creation or claim that a Docker migration executed.
+- Focused regression: **10 files, 115/115 passed**. Full suite: **213 files passed, 3 skipped**; **1,653 passed, 16 skipped, 19 todo**; no failed tests. `pnpm typecheck`, targeted ESLint, and `git diff --check` passed.
+- The positive full-provider proposal path now correctly ends `VERIFICATION_INCOMPLETE` when recipe-scoped static analysis cannot establish complete scope. This is expected fail-closed behavior and remains a product capability blocker, not a test bypass.
+- No PostgreSQL worker-context integration was claimed or executed. Migration IDs 024–027 remain unreconciled and no approved disposable PostgreSQL evidence/runtime is available; existing production guard remains intact.

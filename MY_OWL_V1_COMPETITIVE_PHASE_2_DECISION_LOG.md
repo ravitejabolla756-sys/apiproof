@@ -30,6 +30,12 @@ Decision: record documented TS/JS analyzer limitations separately from unresolve
 
 Reason: dynamic module behavior and the lack of whole-program analysis can leave affected operations undiscovered. The pipeline must remain unavailable until a recipe-scoped analyzer can rule them out.
 
+## D8 — Bind completeness evidence to the resolved recipe
+
+Decision: the red/green evaluator requires the live verifier's resolved recipe ID and rejects a snapshot that names another recipe as `VERIFICATION_INCOMPLETE`.
+
+Reason: evidence must not be allowed to define its own required scope or claim a different reviewed migration than the one authorizing the patch.
+
 ## D5 — Preserve the worker proposal blocker
 
 Decision: do not weaken the production worker authorization check.
@@ -41,3 +47,15 @@ Reason: the worker path currently calls proposal creation without the session/da
 Decision: do not authorize worker tenant access through arbitrary user/workspace GUCs or a generic worker-membership bridge. Use narrow database-owned operations that derive scope from a locked active job and validate requester, workspace, lease, and state transitions.
 
 Reason: the worker identity bridge authenticates a worker database role but does not itself constrain which tenant the worker can access. The current candidate RLS policy requires a user session. Migration history 024–027 is unresolved, so the candidate SQL remains unregistered until authoritative migration evidence exists.
+
+## D9 — Preserve catalog change IDs in recipe identities
+
+Decision: allow underscores in the change-ID segment of versioned recipe identities, matching the existing catalog's identifier domain; provider IDs remain constrained and recipe resolution still checks the exact provider, change, and digest.
+
+Reason: rejecting valid catalog identifiers caused an approved dynamic recipe construction path to fail schema validation before snapshot analysis. Normalization would alter canonical identifiers, so the schema preserves the exact catalog change ID.
+
+## D10 — Separate proposal authorization tests from outcome persistence tests
+
+Decision: tests for durable Slack outcome reconciliation seed only the identity-bound persistence contract. Proposal authorization continues to require a digest-bound reviewed recipe and complete snapshot proof; missing evidence is asserted to stop before writes.
+
+Reason: persistence behavior can be tested independently without manufacturing human approval or implying that test fixture data represents an executed migration.
