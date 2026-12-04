@@ -53,8 +53,22 @@ describe('competitive phase 1 contracts', () => {
     await refreshProviderChangelog('openai', { fetchImpl, resolveHost, now: () => new Date('2026-12-01T00:00:00.000Z') });
     body = '<table><tr><th>Model</th><th>Shutdown date</th><th>Replacement</th></tr><tr><td><code>old-model</code></td><td>2027-02-01</td><td><code>new-model</code></td></tr></table>';
     await refreshProviderChangelog('openai', { fetchImpl, resolveHost, now: () => new Date('2026-12-02T00:00:00.000Z') });
-    const entry = await getDatabase().queryOne<{ published_at: string | null; effective_at: string | null }>('SELECT published_at, effective_at FROM provider_changelog_entries ORDER BY first_seen_at DESC LIMIT 1');
-    expect(entry).toEqual({ published_at: null, effective_at: '2027-02-01' });
+    const entry = await getDatabase().queryOne<{ published_at: string | null; effective_at: string | null; removal_at: string | null }>('SELECT published_at, effective_at, removal_at FROM provider_changelog_entries ORDER BY first_seen_at DESC LIMIT 1');
+    expect(entry).toEqual({ published_at: null, effective_at: null, removal_at: '2027-02-01' });
+  });
+
+  it('keeps effective and removal dates distinct in the calendar projection', async () => {
+    const now = '2026-12-01T00:00:00.000Z';
+    await getDatabase().execute(`
+      INSERT INTO provider_change_sources (id, provider_id, source_url, source_type, adapter_id, created_at, updated_at)
+      VALUES ('source-calendar', 'openai', 'https://official.example/calendar', 'deprecation-notice', 'openai', ?, ?)
+    `, [now, now]);
+    await getDatabase().execute(`
+      INSERT INTO provider_changelog_entries (id, source_id, provider_id, entry_key, title, description, source_locator, source_url, published_at, effective_at, removal_at, content_hash, evidence_json, first_seen_at, last_seen_at)
+      VALUES ('entry-calendar', 'source-calendar', 'openai', 'calendar', 'Calendar dates', 'Separate dates', 'section:calendar', 'https://official.example/calendar', '2026-11-01', '2027-01-01', '2027-02-01', 'hash-calendar', ?, ?, ?)
+    `, [JSON.stringify({ parserStatus: 'structured' }), now, now]);
+    const calendar = await getProviderDeprecationCalendar({ now: new Date(now) });
+    expect(calendar).toEqual([expect.objectContaining({ effectiveAt: '2027-01-01', removalAt: '2027-02-01', state: 'scheduled' })]);
   });
 
   it('does not fetch a source that has been explicitly disabled', async () => {

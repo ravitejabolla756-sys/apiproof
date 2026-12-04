@@ -18,9 +18,9 @@ Base: `b7af00be1912ba6a5d38ba569e4e9cc2567a8e80`
 
 Reused the existing 19-source monitor, bounded official-source fetcher, parser adapters, review queue, rescan queues and scheduler contracts. Fixed four correctness defects: persisted publication/effective dates, disabled sources are skipped for direct and full refreshes, successful HTTP 304 responses are recognized before redirect handling and refresh `last_success_at`, and a partially failed refresh now returns HTTP 503 so the existing hosted curl job cannot report a false success.
 
-### COMP-02 — deprecation/sunset calendar: PARTIAL
+### COMP-02 — deprecation/sunset calendar: LOCAL MODEL COMPLETE / HOSTED VERIFICATION PENDING
 
-Added `provider-deprecation-calendar.ts` and included the calendar in the protected internal provider-intelligence status response. Dates are read only from persisted evidence or candidate payloads; missing dates remain `undated`. Separate `effective_at` and `removal_at` storage is not yet modeled.
+Added `provider-deprecation-calendar.ts` and included the calendar in the protected internal provider-intelligence status response. Migration `029` adds separate `removal_at` storage without rewriting migration `015`; new refreshes persist `effective_at` and `removal_at` independently. Dates are read only from persisted evidence or candidate payloads; missing dates remain `undated`.
 
 ### COMP-03 — source freshness/reliability: PARTIAL
 
@@ -50,7 +50,7 @@ Calendar and coverage projections are exposed only through existing protected re
 
 - Focused Phase 1/provider suite before persistence hardening: **5 files, 48 tests passed**.
 - Persistence and RLS static suite after hardening: **2 files, 5 tests passed**.
-- Phase 1 plus migration compatibility regression: **3 files, 28 tests passed**.
+- Phase 1 plus migration compatibility regression after migration `029`: **3 files, 29 tests passed**.
 - Combined Phase 1 regression after both implementation slices: **6 files, 39 tests passed**.
 - Latest full single-worker Vitest run: **211 files passed, 3 skipped; 1,630 passed, 16 skipped, 19 TODO**. The unconstrained parallel run is not valid evidence because shared SQLite fixtures raced (`MISSING_LOCAL_SEED_PASSWORD`/`EBUSY`); the sequential run passed.
 - Repository-wide TypeScript: **PASS** (`pnpm typecheck`).
@@ -64,7 +64,7 @@ Calendar and coverage projections are exposed only through existing protected re
 1. Risk scoring and suppression need approved disposable PostgreSQL migration execution, session-backed RLS read-back, grants/role evidence, concurrency tests and rollback evidence. Local SQLite persistence is not production acceptance.
 2. PR compatibility still needs live changed-file acquisition and authoritative head verification; Checks API writes, PR reads and repository access remain separately gated.
 3. Calendar needs an explicit event/removal date model, provenance fields and pagination before broad customer exposure.
-4. Existing migration IDs 024–027 remain unresolved historical collisions; they were not changed. New local migration `028` is unique and forward-only, but requires approved database compatibility evidence before execution.
+4. Existing migration IDs 024–027 remain unresolved historical collisions; they were not changed. New local migrations `028` and `029` are unique and forward-only, but require approved database compatibility evidence before execution.
 5. Live scheduler, provider sources, staging PostgreSQL, backup/restore, monitoring and GitHub journey remain unverified.
 
 Production remains **NO-GO**.

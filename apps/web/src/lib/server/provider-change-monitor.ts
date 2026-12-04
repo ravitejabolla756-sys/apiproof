@@ -448,10 +448,10 @@ export async function refreshProviderChangelog(providerId: string, options: Prov
           entryId ??= currentEntryId;
           entryIds.push(currentEntryId);
           await tx.execute(`
-            INSERT INTO provider_changelog_entries (id, source_id, provider_id, entry_key, title, description, source_locator, source_url, published_at, effective_at, content_hash, evidence_json, first_seen_at, last_seen_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO provider_changelog_entries (id, source_id, provider_id, entry_key, title, description, source_locator, source_url, published_at, effective_at, removal_at, content_hash, evidence_json, first_seen_at, last_seen_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (source_id, entry_key, content_hash) DO UPDATE SET last_seen_at = excluded.last_seen_at
-          `, [currentEntryId, source.id, source.providerId, change.key, change.title, change.description, change.sourceLocator, source.sourceUrl, payloadDate(change.payload, 'publishedAt'), payloadDate(change.payload, 'effectiveAt') ?? payloadDate(change.payload, 'removalAt'), contentHash, JSON.stringify({ providerId: source.providerId, sourceUrl: source.sourceUrl, contentHash, fetchedAt: now, parser: source.adapterId, parserStatus }), now, now]);
+          `, [currentEntryId, source.id, source.providerId, change.key, change.title, change.description, change.sourceLocator, source.sourceUrl, payloadDate(change.payload, 'publishedAt'), payloadDate(change.payload, 'effectiveAt'), payloadDate(change.payload, 'removalAt'), contentHash, JSON.stringify({ providerId: source.providerId, sourceUrl: source.sourceUrl, contentHash, fetchedAt: now, parser: source.adapterId, parserStatus }), now, now]);
           if (changed) {
             // Candidate fingerprints are globally unique in the database. Bind
             // the payload to its provider and authoritative source so two

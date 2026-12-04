@@ -15,6 +15,7 @@ Starting commit: `b7af00be1912ba6a5d38ba569e4e9cc2567a8e80`.
 - `apps/web/src/lib/server/provider-risk-score.ts` — deterministic advisory risk score.
 - `apps/web/src/lib/server/finding-suppression-policy.ts` — policy-only tenant/role/reason/expiry gate.
 - `apps/web/src/lib/server/db/finding-risk-suppression-migration.ts` — unique forward-only migration `028` for risk, suppression and triage storage.
+- `apps/web/src/lib/server/db/provider-calendar-migration.ts` — unique forward-only migration `029` for separate removal-date evidence.
 - `apps/web/src/lib/server/finding-risk-suppression.ts` — session-backed tenant/capability persistence service with idempotency and reversible triage.
 - `docs/postgres-tenant-security-migration.sql` — prepared command-specific policies for the new tables; not executed.
 - `tests/finding-risk-suppression.test.ts` — local persistence, tenant and idempotency tests.

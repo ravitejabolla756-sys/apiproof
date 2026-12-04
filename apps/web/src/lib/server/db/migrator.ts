@@ -13,6 +13,7 @@ import { skipDefaultSeed } from './seed-policy.js';
 import { validateMigrationHistory } from './migration-compatibility.js';
 import { memberRevocationMigrations } from './member-revocation-migration.js';
 import { findingRiskSuppressionMigrations } from './finding-risk-suppression-migration.js';
+import { providerCalendarMigrations } from './provider-calendar-migration.js';
 
 export const migrations: Migration[] = [
   {
@@ -495,6 +496,7 @@ export const migrations: Migration[] = [
   ...githubLoginMigrations,
   ...memberRevocationMigrations,
   ...findingRiskSuppressionMigrations,
+  ...providerCalendarMigrations,
 ];
 
 async function runMigrationsUnlocked(db: DatabaseAdapter): Promise<MigrationRecord[]> {

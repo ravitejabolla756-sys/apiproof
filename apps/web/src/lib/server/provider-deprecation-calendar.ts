@@ -10,6 +10,7 @@ export type ProviderDeprecationCalendarEntry = {
   sourceUrl: string;
   publishedAt: string | null;
   effectiveAt: string | null;
+  removalAt: string | null;
   state: DeprecationCalendarState;
   reviewStatus: 'needs_review' | 'approved' | 'rejected' | 'unknown';
   parserStatus: 'structured' | 'review-only' | 'unknown';
@@ -23,6 +24,7 @@ type CalendarRow = {
   source_url: string;
   published_at: string | null;
   effective_at: string | null;
+  removal_at: string | null;
   candidate_status: string | null;
   payload_json: string | null;
   evidence_json: string;
@@ -73,7 +75,7 @@ export async function getProviderDeprecationCalendar(options: {
   const limit = Math.max(1, Math.min(options.limit ?? 200, 500));
   const rows = await getDatabase().query<CalendarRow>(`
     SELECT e.id AS entry_id, c.id AS candidate_id, e.provider_id, e.title, e.source_url,
-           e.published_at, e.effective_at, c.status AS candidate_status,
+           e.published_at, e.effective_at, e.removal_at, c.status AS candidate_status,
            c.payload_json, e.evidence_json
     FROM provider_changelog_entries e
     LEFT JOIN provider_rule_candidates c ON c.changelog_entry_id = e.id
@@ -85,9 +87,11 @@ export async function getProviderDeprecationCalendar(options: {
   const today = now.toISOString().slice(0, 10);
   return rows.flatMap((row) => {
     const publishedAt = dateOrNull(row.published_at) ?? payloadDate(row.payload_json, 'publishedAt');
-    const effectiveAt = dateOrNull(row.effective_at) ?? payloadDate(row.payload_json, 'effectiveAt', 'removalAt');
-    if (!options.includeUndated && !effectiveAt) return [];
-    const state: DeprecationCalendarState = !effectiveAt ? 'undated' : effectiveAt < today ? 'overdue' : 'scheduled';
+    const effectiveAt = dateOrNull(row.effective_at) ?? payloadDate(row.payload_json, 'effectiveAt');
+    const removalAt = dateOrNull(row.removal_at) ?? payloadDate(row.payload_json, 'removalAt');
+    const reviewDate = effectiveAt ?? removalAt;
+    if (!options.includeUndated && !reviewDate) return [];
+    const state: DeprecationCalendarState = !reviewDate ? 'undated' : reviewDate < today ? 'overdue' : 'scheduled';
     return [{
       entryId: row.entry_id,
       candidateId: row.candidate_id,
@@ -96,6 +100,7 @@ export async function getProviderDeprecationCalendar(options: {
       sourceUrl: row.source_url,
       publishedAt,
       effectiveAt,
+      removalAt,
       state,
       reviewStatus: reviewStatus(row.candidate_status),
       parserStatus: parserStatus(row.evidence_json),
