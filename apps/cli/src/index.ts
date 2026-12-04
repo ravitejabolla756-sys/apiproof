@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ApiProof, evaluateCorpus, evaluatePlanningCorpus, runFixturePatch, evaluatePatchCorpus, evaluateVerification, evaluateContracts, contractScenarios, verifyContracts, FakeContractHarness, verificationFixtures, verifyPatchedFixture, FakeSandbox, evaluateGithub, loadGitHubAppConfig, assertLiveConfig, NodeGitHubAppTokenProvider, FetchGitHubReadTransport, GitHubAppSourceControlProvider, runMigrateDryRun, runMigrateLive } from '@apiproof/core';
-import { TypeScriptRepositoryAnalyzer, RepositorySnapshot } from '@apiproof/analyzers';
+import { TypeScriptRepositoryAnalyzer, RepositorySnapshot, runProductizationScan } from '@apiproof/analyzers';
 import { StripeProvider, loadStripeRegistry, TwilioProvider, loadTwilioRegistry } from '@apiproof/providers';
 import { AnalysisError, EXCLUDED_DIRECTORIES, readJsonFile, TOOL_VERSION } from '@apiproof/shared';
 import { formatImpact, formatScan } from './format.js';
@@ -12,12 +12,14 @@ import { formatPlan, formatPlanningEvaluation } from './plan-format.js';
 import { formatPatch } from './patch-format.js';
 import { formatVerification } from './verification-format.js';
 import { formatContract } from './contract-format.js';
+import { loadLocalRepositorySnapshot } from './local-snapshot.js';
 
 const toolRoot = fileURLToPath(new URL('../../../', import.meta.url));
-const help = `APIProof Phase 7 — Stripe and Twilio analysis, planning, contracts and review-gated GitHub proposals
+const help = `APIProof — offline compatibility analysis, planning, contracts and review-gated GitHub proposals
 
 Usage:
   apiproof scan <repository-path> [--provider <stripe|twilio>] [--json]
+  apiproof compat-scan <clean-git-repository> [--json]
   apiproof impact <repository-path> --change <change.json> [--provider <stripe|twilio>] [--json]
   apiproof impact <repository-path> --change-id <registry-id> [--provider <stripe|twilio>] [--json]
   apiproof plan <repository-path> --change-id <registry-id> [--provider <stripe|twilio>] [--json]
@@ -39,6 +41,7 @@ Options:
   --json                       Emit one JSON object (including errors)
   --confirm-controlled-write   Explicit confirmation for one-shot controlled migration write
   --provider                   Provider to analyze: stripe | twilio (default: stripe)
+  compat-scan                  Offline multi-provider, multi-language shared-engine scan; requires a clean Git worktree
   --change                     Structured change fixture; required for impact
   --change-id                  Reviewed registry record ID; alternative to --change
   --with-model                 Reserved opt-in model path; unavailable unless a provider is configured
@@ -69,6 +72,31 @@ async function main(): Promise<void> {
     if (parsed.values.help) { process.stdout.write(json ? `${JSON.stringify({ help })}\n` : `${help}\n`); return; }
     if (parsed.values.version) { process.stdout.write(`${json ? JSON.stringify({ version: TOOL_VERSION }) : TOOL_VERSION}\n`); return; }
     const [command, repository] = parsed.positionals;
+    if (command === 'compat-scan') {
+      if (parsed.positionals.length !== 2 || !repository || parsed.values.provider || parsed.values.change || parsed.values['change-id'] || parsed.values.registry || parsed.values.corpus || parsed.values['with-model'] || parsed.values['confirm-controlled-write']) {
+        throw new AnalysisError('INVALID_ARGUMENTS', 'Use compat-scan <clean-git-repository> [--json].');
+      }
+      const snapshot = await loadLocalRepositorySnapshot(repository);
+      const analysis = await runProductizationScan({
+        repositoryId: `local:${snapshot.commitSha}`,
+        baselineSha: snapshot.commitSha,
+        scanId: `cli-${snapshot.commitSha}`,
+        files: snapshot.files,
+        snapshotComplete: snapshot.complete,
+      });
+      const result = { status: snapshot.complete ? 'COMPATIBILITY_SCAN_COMPLETED' : 'COMPATIBILITY_SCAN_INCOMPLETE', source: { commitSha: snapshot.commitSha, cleanWorktreeRequired: true, discoveredFiles: snapshot.discoveredFiles.length, analyzedInputFiles: snapshot.files.size, safeExcludedPaths: snapshot.safeExcludedFiles.length, limitations: snapshot.limitations }, analysis };
+      if (json) process.stdout.write(`${JSON.stringify(result)}\n`);
+      else {
+        const findings = analysis.compatibilityResults.filter((item) => item.status === 'AFFECTED');
+        const lines = [`MY OWL Compatibility Scan — ${result.status}`, `Commit: ${snapshot.commitSha}`, `Languages: ${analysis.languages.map((item) => `${item.language} (${item.evidence.length} evidence paths)`).join(', ') || 'none detected'}`, `Findings: ${findings.length}; reviewed changes considered: ${analysis.metrics.reviewedChangesConsidered}`, `Snapshot: ${snapshot.files.size} text files retrieved of ${snapshot.discoveredFiles.length} discovered; ${snapshot.safeExcludedFiles.length} safe exclusions`];
+        for (const finding of findings) lines.push(`  ${finding.providerId} ${finding.changeId}: ${finding.status}`);
+        for (const limitation of snapshot.limitations) lines.push(`Warning: ${limitation}`);
+        lines.push('Offline static analysis only. No repository code was executed or transmitted. Findings require human review.');
+        process.stdout.write(`${lines.join('\n')}\n`);
+      }
+      if (!snapshot.complete) process.exitCode = 1;
+      return;
+    }
     const providerName = parsed.values.provider ?? 'stripe';
     if (providerName !== 'stripe' && providerName !== 'twilio') {
       throw new AnalysisError('UNSUPPORTED_PROVIDER', `Unsupported provider: ${providerName}. Supported providers are stripe, twilio.`);
