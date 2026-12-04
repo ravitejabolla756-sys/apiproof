@@ -9,7 +9,7 @@ import {
   createSourcePatchWorkspace,
   createVerificationEvidence,
   findWorkspaceContentDrift,
-  DeterministicPatchGenerator,
+  createMigrationPatchAdapter,
   DockerSandbox,
   FakeSandbox,
   verifyPatchedFixture,
@@ -100,7 +100,7 @@ export async function verifyMigrationForProposal(input: { migration: MigrationVe
     const workspaceInput = { ...normalizedInput, repository: workspace.directory } as PlanningInput;
     if (workspacePlan.affectedLocations.length !== 1 || workspacePlan.affectedLocations[0]?.file !== input.finding.file_path) throw new Error('TARGET_PATH_MISMATCH: Approved migration target does not match the finding path.');
     const context = await buildPatchContext(workspace, workspaceInput, workspacePlan, dynamicPatchRule ? { rule: dynamicPatchRule } : undefined);
-    const generated = await new DeterministicPatchGenerator().generate(context);
+    const generated = await createMigrationPatchAdapter({ mode: 'deterministic' }).generate(context);
     const patch = await applyCandidate(workspace, context, generated);
     if (patch.status !== 'PATCH_READY_FOR_VALIDATION' || !patch.files.length || patch.validation.some((item) => !item.passed)) throw new Error(`PATCH_REJECTED: Deterministic patch was not safely applied (${patch.status}).`);
     const patchContent: Record<string, string> = {};

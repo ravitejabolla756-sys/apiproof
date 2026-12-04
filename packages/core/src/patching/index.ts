@@ -16,6 +16,7 @@ export * from './applicator.js';
 export * from './transforms.js';
 export * from './diff.js';
 export * from './evaluation.js';
+export * from './adapter.js';
 
 export interface PatchAnalysis { planningInput(repository: string, change: unknown): Promise<PlanningInput> }
 export async function runFixturePatch(repository: string, change: unknown, proof: PatchAnalysis, generator: PatchGenerator = new DeterministicPatchGenerator(), limits?: PatchLimits) {
