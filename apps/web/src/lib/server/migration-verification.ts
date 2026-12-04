@@ -197,7 +197,7 @@ export async function verifyMigrationForProposal(input: { migration: MigrationVe
     const passed = report.status === 'VERIFICATION_PASSED';
     const redGreen = evaluateRedGreenVerification({
       verificationId: report.verificationId, repositoryId: input.repo.github_repository_id, baselineSha,
-      changeId: input.finding.change_id, snapshotEvidence, beforeProof: recipeEvidence.beforeProof, afterProof: recipeEvidence.afterProof,
+      changeId: input.finding.change_id, expectedRecipeId: verifiedRecipe.recipeId, snapshotEvidence, beforeProof: recipeEvidence.beforeProof, afterProof: recipeEvidence.afterProof,
       patch: { applied: true, patchDigest, targetFiles, sourceDigests, resultingDigests },
       gates: [
         { name: 'build', passed: report.summary.buildPassed, outputDigest: report.steps.find((step) => step.stage === 'BUILD')?.stdoutDigest ?? null },

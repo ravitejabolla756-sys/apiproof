@@ -72,6 +72,7 @@ function sameKeys(values: Record<string, string>, targets: readonly string[]): b
 /** Evaluates red/green evidence only; it never runs commands or applies a patch. */
 export function evaluateRedGreenVerification(input: {
   verificationId: string; repositoryId: string; baselineSha: string; changeId: string;
+  expectedRecipeId: string;
   snapshotEvidence: unknown;
   compatibilityDiffs?: readonly { before: unknown; after: unknown }[];
   beforeProof: unknown; afterProof: unknown; patch: { applied: boolean; patchDigest: string; targetFiles: readonly string[]; sourceDigests: Readonly<Record<string, string>>; resultingDigests: Readonly<Record<string, string>> };
@@ -84,6 +85,7 @@ export function evaluateRedGreenVerification(input: {
   if (!snapshot.success) reasons.push('SNAPSHOT_EVIDENCE_INVALID');
   else {
     if (snapshot.data.sourceSha !== input.baselineSha) reasons.push('SNAPSHOT_COMMIT_MISMATCH');
+    if (snapshot.data.recipeId !== input.expectedRecipeId) reasons.push('SNAPSHOT_RECIPE_MISMATCH');
     if (snapshot.data.completeness !== 'COMPLETE') reasons.push('ANALYSIS_INCOMPLETE');
     if (before.resolvedVersion === null && before.versionAssessment !== 'not-constrained') reasons.push('DEPENDENCY_VERSION_UNPROVEN');
     const affectedUsages = new Set(before.matchedUsages.map((usage) => usage.location.file));
@@ -103,7 +105,7 @@ export function evaluateRedGreenVerification(input: {
   if (!input.patch.targetFiles.length) reasons.push('TARGET_FILES_MISSING');
   if (!sameKeys(input.patch.sourceDigests, input.patch.targetFiles) || !sameKeys(input.patch.resultingDigests, input.patch.targetFiles)) reasons.push('TARGET_DIGEST_BINDING_MISMATCH');
   if (input.gates.some((gate) => !gate.passed)) reasons.push('VERIFICATION_GATE_FAILED');
-  const incompleteReasons = new Set(['SNAPSHOT_EVIDENCE_INVALID','SNAPSHOT_COMMIT_MISMATCH','ANALYSIS_INCOMPLETE','DEPENDENCY_VERSION_UNPROVEN','AFFECTED_SOURCE_OUTSIDE_SNAPSHOT']);
+  const incompleteReasons = new Set(['SNAPSHOT_EVIDENCE_INVALID','SNAPSHOT_COMMIT_MISMATCH','SNAPSHOT_RECIPE_MISMATCH','ANALYSIS_INCOMPLETE','DEPENDENCY_VERSION_UNPROVEN','AFFECTED_SOURCE_OUTSIDE_SNAPSHOT']);
   const status: RedGreenVerificationStatus = reasons.length === 0 ? 'VERIFICATION_PASSED' : reasons.some((reason) => incompleteReasons.has(reason)) ? 'VERIFICATION_INCOMPLETE' : reasons.includes('PROOF_CHANGE_MISMATCH') ? 'VERIFICATION_NEEDS_REVIEW' : 'VERIFICATION_FAILED';
   const beforeSnapshot = { status: before.status, proofDigest: digest(before) };
   const afterSnapshot = { status: after.status, proofDigest: digest(after) };
