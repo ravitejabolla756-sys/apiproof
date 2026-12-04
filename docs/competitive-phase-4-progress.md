@@ -6,6 +6,8 @@
 - Phase 2 closure and Phase 3 history were integrated locally at `dd3578509b2f3f798f4ce23b4258e2d37859ea89` after reviewing the divergent ancestry.
 - The release-candidate worktree remains separate and untouched.
 - Trusted PostgreSQL worker-context acceptance, migration reconciliation, and staging/live-provider checks remain externally gated; this work does not alter those gates.
+- Local worker-auth plus Phase 2 SQLite upgrade/multi-tenant regression checks passed **25/25**. The PostgreSQL worker-role integration suite was intentionally skipped with its admin URL unset; no database was contacted.
+- The prior Phase 2 report predates the competitive closure work and is not used as current closure evidence.
 
 ## Implemented locally
 
