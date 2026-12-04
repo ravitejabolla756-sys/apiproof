@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { createHash } from 'node:crypto';
 import { CompatibilityResultSchema } from './compatibility.js';
 import { NormalizedUsageIRSchema } from './usage-ir.js';
 
@@ -42,6 +43,9 @@ export const RepositoryUsageGraphSchema = z.strictObject({
 export type RepositoryUsageGraph = z.infer<typeof RepositoryUsageGraphSchema>;
 
 export interface RepositoryUsageGraphIndex {
+  readonly repositoryId: string;
+  readonly baselineSha: string;
+  readonly graphDigest: string;
   readonly byFile: ReadonlyMap<string, readonly string[]>;
   readonly byProvider: ReadonlyMap<string, readonly string[]>;
   readonly byPackage: ReadonlyMap<string, readonly string[]>;
@@ -84,6 +88,15 @@ export type IncrementalPlanInput = {
 };
 
 const sortedUnique = (values: readonly string[]): string[] => [...new Set(values)].sort((a, b) => a.localeCompare(b, 'en'));
+const SOURCE_FILE = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|pyi?|go|java|kt|cs)$/i;
+function stableSerialize(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableSerialize).join(',')}]`;
+  if (typeof value === 'object' && value !== null) {
+    const object = value as Record<string, unknown>;
+    return `{${Object.keys(object).sort((a, b) => a.localeCompare(b, 'en')).map((key) => `${JSON.stringify(key)}:${stableSerialize(object[key])}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
 
 const addToIndex = (index: Map<string, string[]>, key: string, value: string): void => {
   const values = index.get(key) ?? [];
@@ -113,8 +126,17 @@ export function buildRepositoryUsageGraphIndex(graphInput: unknown): RepositoryU
     addToIndex(changeIdsByProvider, change.providerId, change.changeId);
     for (const usageId of change.usageIds) addToIndex(changeIdsByUsageId, usageId, change.changeId);
   }
-  return { byFile: freezeIndex(byFile), byProvider: freezeIndex(byProvider), byPackage: freezeIndex(byPackage), byUsageId,
+  return { repositoryId: graph.repositoryId, baselineSha: graph.baselineSha,
+    graphDigest: createHash('sha256').update(JSON.stringify(graph)).digest('hex'),
+    byFile: freezeIndex(byFile), byProvider: freezeIndex(byProvider), byPackage: freezeIndex(byPackage), byUsageId,
     changeIdsByUsageId: freezeIndex(changeIdsByUsageId), changeIdsByProvider: freezeIndex(changeIdsByProvider) };
+}
+
+function assertIndexMatchesGraph(index: RepositoryUsageGraphIndex, graph: RepositoryUsageGraph): void {
+  const graphDigest = createHash('sha256').update(JSON.stringify(graph)).digest('hex');
+  if (index.repositoryId !== graph.repositoryId || index.baselineSha !== graph.baselineSha || index.graphDigest !== graphDigest) {
+    throw new Error('USAGE_GRAPH_INDEX_MISMATCH');
+  }
 }
 
 const unionIndexValues = (index: ReadonlyMap<string, readonly string[]>, keys: readonly string[]): string[] => {
@@ -131,6 +153,7 @@ export function summarizeIncrementalLookupComplexity(
 ): IncrementalLookupComplexity {
   const graph = RepositoryUsageGraphSchema.parse(graphInput);
   const resolvedIndex = index ?? buildRepositoryUsageGraphIndex(graph);
+  assertIndexMatchesGraph(resolvedIndex, graph);
   const changedFiles = sortedUnique(input.changedFiles);
   const changedPackages = sortedUnique(input.changedDependencyPackages ?? []);
   const changedProviders = sortedUnique(input.changedProviderIds ?? []);
@@ -177,7 +200,8 @@ export function buildRepositoryUsageGraph(input: {
     if (usageIds.has(usage.usageId)) throw new Error(`USAGE_GRAPH_DUPLICATE_USAGE_ID:${usage.usageId}`);
     usageIds.add(usage.usageId);
   }
-  const compatibilityResults = (input.compatibilityResults ?? []).map((result) => CompatibilityResultSchema.parse(result));
+  const compatibilityResults = (input.compatibilityResults ?? []).map((result) => CompatibilityResultSchema.parse(result))
+    .sort((a, b) => stableSerialize(a).localeCompare(stableSerialize(b), 'en'));
   const resultIds = compatibilityResults.map((result) => `${result.providerId}:${result.changeId}:${result.exactFile ?? ''}:${result.exactLine ?? ''}`);
   const changes = new Map<string, UsageGraphChange>();
   compatibilityResults.forEach((result, index) => {
@@ -205,15 +229,19 @@ export function buildRepositoryUsageGraph(input: {
 export function planIncrementalAnalysis(input: IncrementalPlanInput): IncrementalAnalysisPlan {
   const graph = RepositoryUsageGraphSchema.parse(input.graph);
   const index = input.index ?? buildRepositoryUsageGraphIndex(graph);
+  assertIndexMatchesGraph(index, graph);
   const changedFiles = sortedUnique(input.changedFiles);
   const changedDependencyPackages = sortedUnique(input.changedDependencyPackages ?? []);
   const changedProviderIds = sortedUnique(input.changedProviderIds ?? []);
+  const sourcePaths = new Set(graph.files.filter((file) => file.kind === 'source').map((file) => file.path));
+  const changedSourceFiles = changedFiles.filter((file) => sourcePaths.has(file) || SOURCE_FILE.test(file));
   const impactedUsageIds = unionIndexValues(index.byFile, changedFiles).concat(
     unionIndexValues(index.byPackage, changedDependencyPackages),
     unionIndexValues(index.byProvider, changedProviderIds),
   ).filter((usageId, position, values) => values.indexOf(usageId) === position);
-  const reanalyzeFiles = impactedUsageIds.map((usageId) => index.byUsageId.get(usageId)?.file).filter((file): file is string => Boolean(file));
+  const reanalyzeFiles = [...changedSourceFiles, ...impactedUsageIds.map((usageId) => index.byUsageId.get(usageId)?.file).filter((file): file is string => Boolean(file))];
   const reevaluateChangeIds = [...new Set([
+    ...(changedSourceFiles.length ? graph.changes.map((change) => change.changeId) : []),
     ...unionIndexValues(index.changeIdsByProvider, changedProviderIds),
     ...impactedUsageIds.flatMap((usageId) => index.changeIdsByUsageId.get(usageId) ?? []),
   ])];
@@ -221,6 +249,7 @@ export function planIncrementalAnalysis(input: IncrementalPlanInput): Incrementa
   const reusableChangeIds = graph.changes.filter((change) => !reevaluateSet.has(change.changeId)).map((change) => change.changeId);
   const reasonCodes: string[] = [];
   if (changedFiles.length) reasonCodes.push('CHANGED_FILES');
+  if (changedSourceFiles.length) reasonCodes.push('SOURCE_FILES_CHANGED', 'ALL_CHANGES_REEVALUATED_FOR_SOURCE_CHANGE');
   if (changedDependencyPackages.length) reasonCodes.push('CHANGED_DEPENDENCY_STATE');
   if (changedProviderIds.length) reasonCodes.push('CHANGED_PROVIDER_STATE');
   if (!reasonCodes.length) reasonCodes.push('NO_CHANGE_INPUTS');

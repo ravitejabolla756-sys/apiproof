@@ -39,7 +39,7 @@
 
 - COMP-17 OpenAPI comparison: locally committed and reviewer-verified.
 - COMP-18 reachability analysis: locally committed and reviewer-verified.
-- COMP-19 API impact graph: locally implemented and reviewer-verified; final validation pending before commit.
+- COMP-19 API impact graph: committed as `3985b5df`; focused validation and independent review passed.
 - COMP-20 incremental scanning: in progress; closing new-file invalidation gaps in the existing planner.
 - COMP-20 incremental scanning: not started.
 - COMP-21 custom provider monitoring: not started.
@@ -52,3 +52,4 @@
 - Trusted PostgreSQL worker tenant operations require narrow DB-owned job/lease-bound operations and authoritative migration history for unresolved IDs 024–027. The security review recommends against a generic worker-selected tenant context. No worker authorization bypass, database mutation, migration registration, or production access occurred.
 - The most recent full Phase 2 regression run did not emit aggregate counts because Vitest remained alive after test files completed. File-level results and the later focused fixture correction are in the Phase 2 progress report.
 - Production remains **NO-GO**.
+

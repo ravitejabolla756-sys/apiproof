@@ -13,3 +13,7 @@ The isolated `codex/v1-competitive-phase-3` worktree is based on Phase 2 checkpo
 ## Security and release boundary
 
 No push, pull request, deployment, production database operation, live GitHub write, billing activation, or external AI processing occurred. Phase 2 trusted worker tenant access remains blocked on a DB-owned job/lease-bound contract and migration-history evidence for IDs 024–027. Production remains **NO-GO**.
+
+## COMP-19/20 checkpoint update — 2026-12-04
+
+COMP-19 is committed as `3985b5df` with the previously recorded focused tests and reviewer follow-up. COMP-20 now invalidates all known compatibility results for changed/new supported source files, including `.pyi`, and rejects supplied indexes whose repository, SHA, or graph digest does not match. Deterministic compatibility ordering is covered. Validation passed: 10/10 focused tests, workspace `pnpm typecheck`, targeted ESLint, and diff check. See the progress report for commit identity and details.
