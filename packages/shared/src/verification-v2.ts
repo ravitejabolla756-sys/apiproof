@@ -20,6 +20,7 @@ export const VerificationSnapshotEvidenceSchema = z.strictObject({
   sourceSha: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/),
   recipeId: z.string().min(1),
   requiredScope: z.array(z.string().min(1)).min(1),
+  safeExclusions: z.array(z.strictObject({ file: z.string().min(1), reason: z.enum(['VCS_METADATA', 'DEPENDENCY_DIRECTORY', 'NON_SOURCE_DOCUMENT_OR_ASSET']) })),
   discoveredFiles: z.array(z.string().min(1)),
   retrievedFiles: z.array(z.string().min(1)),
   analyzedFiles: z.array(z.string().min(1)),
@@ -41,11 +42,15 @@ export const VerificationSnapshotEvidenceSchema = z.strictObject({
   const observed = new Set(snapshot.analyzedFiles);
   const retrieved = new Set(snapshot.retrievedFiles);
   const discovered = new Set(snapshot.discoveredFiles);
+  const exclusions = new Set(snapshot.safeExclusions.map(({ file }) => file));
+  if (snapshot.safeExclusions.some(({ file }) => !discovered.has(file))) ctx.addIssue({ code: 'custom', message: 'Safely excluded files must be present in the discovered repository inventory.' });
+  if (snapshot.safeExclusions.some(({ file }) => required.has(file))) ctx.addIssue({ code: 'custom', message: 'A file cannot be both required and safely excluded.' });
   if (snapshot.retrievedFiles.some((file) => !discovered.has(file))) ctx.addIssue({ code: 'custom', message: 'Retrieved files must be present in the discovered repository inventory.' });
   if (snapshot.analyzedFiles.some((file) => !retrieved.has(file))) ctx.addIssue({ code: 'custom', message: 'Analyzed files must be present in the retrieved snapshot.' });
   if (snapshot.completeness === 'COMPLETE' && [...required].some((file) => !retrieved.has(file))) ctx.addIssue({ code: 'custom', message: 'A complete snapshot must retrieve every required file.' });
   if (snapshot.completeness === 'COMPLETE' && [...required].some((file) => !observed.has(file))) ctx.addIssue({ code: 'custom', message: 'A complete snapshot must analyze every required file.' });
   if (snapshot.completeness === 'COMPLETE' && [...required].some((file) => skipped.has(file))) ctx.addIssue({ code: 'custom', message: 'A complete snapshot cannot mark a required file as skipped.' });
+  if (snapshot.completeness === 'COMPLETE' && [...discovered].some((file) => !required.has(file) && !exclusions.has(file))) ctx.addIssue({ code: 'custom', message: 'Every discovered file outside recipe scope needs an explicit safe-exclusion reason.' });
 });
 export type VerificationSnapshotEvidence = z.infer<typeof VerificationSnapshotEvidenceSchema>;
 
@@ -89,8 +94,10 @@ export function evaluateRedGreenVerification(input: {
     if (snapshot.data.completeness !== 'COMPLETE') reasons.push('ANALYSIS_INCOMPLETE');
     if (before.resolvedVersion === null && before.versionAssessment !== 'not-constrained') reasons.push('DEPENDENCY_VERSION_UNPROVEN');
     const affectedUsages = new Set(before.matchedUsages.map((usage) => usage.location.file));
+    const afterUsages = new Set(after.matchedUsages.map((usage) => usage.location.file));
     const analyzed = new Set(snapshot.data.analyzedFiles);
-    if ([...affectedUsages].some((file) => !analyzed.has(file))) reasons.push('AFFECTED_SOURCE_OUTSIDE_SNAPSHOT');
+    const retrieved = new Set(snapshot.data.retrievedFiles);
+    if ([...affectedUsages, ...afterUsages, ...input.patch.targetFiles].some((file) => !analyzed.has(file) || !retrieved.has(file) || !snapshot.data.requiredScope.includes(file))) reasons.push('AFFECTED_SOURCE_OUTSIDE_SNAPSHOT');
   }
   if (before.providerId !== after.providerId || before.changeId !== after.changeId || before.changeId !== input.changeId) reasons.push('PROOF_CHANGE_MISMATCH');
   if (before.status !== 'AFFECTED') reasons.push('BEFORE_NOT_AFFECTED');
@@ -110,7 +117,7 @@ export function evaluateRedGreenVerification(input: {
   const beforeSnapshot = { status: before.status, proofDigest: digest(before) };
   const afterSnapshot = { status: after.status, proofDigest: digest(after) };
   const patch = { applied: input.patch.applied, patchDigest: input.patch.patchDigest, targetFiles: [...input.patch.targetFiles], sourceDigests: { ...input.patch.sourceDigests }, resultingDigests: { ...input.patch.resultingDigests } };
-  const snapshotEvidence = snapshot.success ? snapshot.data : { sourceSha: input.baselineSha, recipeId: 'unavailable', requiredScope: ['<scope-unproven>'], discoveredFiles: [], retrievedFiles: [], analyzedFiles: [], skippedFiles: [], inaccessibleFiles: [], parserFailures: [], retrievalTruncated: true, dependencyEvidence: 'UNAVAILABLE' as const, dependencyVersions: [], limitations: ['SNAPSHOT_EVIDENCE_INVALID'], unresolvedLimitations: ['SNAPSHOT_EVIDENCE_INVALID'], completeness: 'FAILED' as const };
+  const snapshotEvidence = snapshot.success ? snapshot.data : { sourceSha: input.baselineSha, recipeId: 'unavailable', requiredScope: ['<scope-unproven>'], safeExclusions: [], discoveredFiles: [], retrievedFiles: [], analyzedFiles: [], skippedFiles: [], inaccessibleFiles: [], parserFailures: [], retrievalTruncated: true, dependencyEvidence: 'UNAVAILABLE' as const, dependencyVersions: [], limitations: ['SNAPSHOT_EVIDENCE_INVALID'], unresolvedLimitations: ['SNAPSHOT_EVIDENCE_INVALID'], completeness: 'FAILED' as const };
   const evidenceDigest = digest({ repositoryId: input.repositoryId, baselineSha: input.baselineSha, changeId: input.changeId, before: beforeSnapshot, patch, after: afterSnapshot, snapshotEvidence, gates: input.gates, status, reasonCodes: reasons.length ? reasons : ['RED_GREEN_PROVEN'] });
   return RedGreenVerificationResultSchema.parse({ verificationId: input.verificationId, repositoryId: input.repositoryId, baselineSha: input.baselineSha, changeId: input.changeId,
     before: beforeSnapshot, patch, after: afterSnapshot, snapshotEvidence, gates: input.gates, status, reasonCodes: reasons.length ? reasons : ['RED_GREEN_PROVEN'], evidenceDigest, requiresHumanReview: true });

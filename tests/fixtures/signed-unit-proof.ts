@@ -33,7 +33,7 @@ export function signedUnitProof(input: {
     networkPolicy: { mode: 'NETWORK_DISABLED', enforced: true }, resourceLimits: { timeoutMs: 90000, memoryMb: 768, maxOutputBytes: 65536, cpu: 'bounded' }, artifacts: [], warnings: [], requiresHumanReview: true,
   };
   const snapshotEvidence = {
-    sourceSha: baselineSha, recipeId, requiredScope: [sourceFile], discoveredFiles: [sourceFile], retrievedFiles: [sourceFile], analyzedFiles: [sourceFile],
+    sourceSha: baselineSha, recipeId, requiredScope: [sourceFile], safeExclusions: [], discoveredFiles: [sourceFile], retrievedFiles: [sourceFile], analyzedFiles: [sourceFile],
     skippedFiles: [], inaccessibleFiles: [], parserFailures: [], retrievalTruncated: false, dependencyEvidence: 'SUFFICIENT' as const,
     dependencyVersions: [], limitations: ['Test-only contract evidence; it does not assert production analyzer coverage.'], unresolvedLimitations: [], completeness: 'COMPLETE' as const,
   };

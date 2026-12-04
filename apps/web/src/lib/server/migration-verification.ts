@@ -339,6 +339,13 @@ async function analyzeMigrationSnapshot(input: {
   const unsupportedFiles = input.discoveredFiles.filter((file) => /\.(?:vue|svelte|astro|mdx|html?|dart|py|pyi|go|java|kt|kts|cs|rb|php|rs|swift|m|mm|c|h|cc|cpp|cxx|scala|sc|ex|exs|clj|cljs|fs|fsx|vb|r|R|ipynb|sh|bash|zsh|fish|pl|pm|sql|graphql|gql|sol|elm|wxs|wxml)$/i.test(file)
     && !file.split('/').some((segment) => safelyExcludedSegment.test(segment)));
   const requiredScope = [...new Set([...knownScopeFiles, ...unclassifiedFiles])].sort();
+  const safeExclusions = input.discoveredFiles.filter((file) => !requiredScope.includes(file)).map((file) => {
+    const segments = file.split('/');
+    const reason = segments.some((segment) => /^\.git$/i.test(segment)) ? 'VCS_METADATA' as const
+      : segments.some((segment) => /^node_modules$/i.test(segment)) ? 'DEPENDENCY_DIRECTORY' as const
+        : 'NON_SOURCE_DOCUMENT_OR_ASSET' as const;
+    return { file, reason };
+  }).sort((a, b) => a.file.localeCompare(b.file));
   const sourceAvailable = new Set(input.files.keys());
   const missingRequired = requiredScope.filter((file) => !sourceAvailable.has(file));
   const recipeLimitations: string[] = [];
@@ -423,7 +430,7 @@ async function analyzeMigrationSnapshot(input: {
     input.retrievalTruncated || input.inaccessibleFiles.length || missingRequired.length || unsupportedFiles.length || parserFailures.length || unresolvedLimitations.length
       ? 'INCOMPLETE' : 'COMPLETE';
   const snapshotEvidence = VerificationSnapshotEvidenceSchema.parse({
-    sourceSha: input.sourceSha, recipeId: input.recipeId, requiredScope,
+    sourceSha: input.sourceSha, recipeId: input.recipeId, requiredScope, safeExclusions,
     discoveredFiles: [...input.discoveredFiles].sort(), retrievedFiles: [...input.files.keys()].sort(), analyzedFiles,
     skippedFiles: [...new Set([...input.skippedFiles, ...unsupportedFiles])].sort(),
     inaccessibleFiles: input.inaccessibleFiles, parserFailures, retrievalTruncated: input.retrievalTruncated,

@@ -9,7 +9,7 @@ const usage = (overrides: Partial<CompatibilityUsage> = {}): CompatibilityUsage 
 });
 const proof = (changed: Partial<CompatibilityUsage> = {}) => evaluateCompatibility({ providerId: 'openai', packageName: 'openai', resolvedVersion: '4.2.0', usages: [usage(changed)], completeEvidence: true }, COMPATIBILITY_FIXTURES[0], { compatibilityProviders: new Set(['openai']) });
 const gates = [{ name: 'build' as const, passed: true, outputDigest: 'a'.repeat(64) }, { name: 'typecheck' as const, passed: true, outputDigest: 'b'.repeat(64) }, { name: 'test' as const, passed: true, outputDigest: 'c'.repeat(64) }] as const;
-const snapshot = (overrides: Record<string, unknown> = {}) => ({ sourceSha: 'd'.repeat(64), recipeId: 'migration/openai/fixture-openai-parameter/v1', requiredScope: ['src/chat.ts'], discoveredFiles: ['src/chat.ts'], retrievedFiles: ['src/chat.ts'], analyzedFiles: ['src/chat.ts'], skippedFiles: [], inaccessibleFiles: [], parserFailures: [], retrievalTruncated: false, dependencyEvidence: 'SUFFICIENT', dependencyVersions: [{ packageName: 'openai', manifest: 'package.json', declaredVersion: '^4.2.0', resolvedVersion: '4.2.0', versionSource: 'lockfile', lockfile: 'pnpm-lock.yaml' }], limitations: [], unresolvedLimitations: [], completeness: 'COMPLETE', ...overrides });
+const snapshot = (overrides: Record<string, unknown> = {}) => ({ sourceSha: 'd'.repeat(64), recipeId: 'migration/openai/fixture-openai-parameter/v1', requiredScope: ['src/chat.ts'], safeExclusions: [], discoveredFiles: ['src/chat.ts'], retrievedFiles: ['src/chat.ts'], analyzedFiles: ['src/chat.ts'], skippedFiles: [], inaccessibleFiles: [], parserFailures: [], retrievalTruncated: false, dependencyEvidence: 'SUFFICIENT', dependencyVersions: [{ packageName: 'openai', manifest: 'package.json', declaredVersion: '^4.2.0', resolvedVersion: '4.2.0', versionSource: 'lockfile', lockfile: 'pnpm-lock.yaml' }], limitations: [], unresolvedLimitations: [], completeness: 'COMPLETE', ...overrides });
 const base = (overrides: Record<string, unknown> = {}) => ({ verificationId: 'verify-1', repositoryId: 'repo-1', baselineSha: 'd'.repeat(64), changeId: 'fixture-openai-parameter', expectedRecipeId: 'migration/openai/fixture-openai-parameter/v1', beforeProof: proof(), afterProof: proof({ id: 'u2', operation: 'embeddings.create', parameter: undefined }), snapshotEvidence: snapshot(), patch: { applied: true, patchDigest: 'e'.repeat(64), targetFiles: ['src/chat.ts'], sourceDigests: { 'src/chat.ts': 'f'.repeat(64) }, resultingDigests: { 'src/chat.ts': '0'.repeat(64) } }, gates, ...overrides });
 
 describe('provider-neutral red/green verification', () => {
@@ -106,9 +106,24 @@ describe('provider-neutral red/green verification', () => {
 
   it('allows safely excluded unrelated documentation while preserving complete source scope', () => {
     const result = evaluateRedGreenVerification(base({
-      snapshotEvidence: snapshot({ discoveredFiles: ['README.md', 'docs/architecture.md', 'src/chat.ts'], skippedFiles: ['README.md', 'docs/architecture.md'] }),
+      snapshotEvidence: snapshot({ discoveredFiles: ['README.md', 'docs/architecture.md', 'src/chat.ts'], safeExclusions: [{ file: 'README.md', reason: 'NON_SOURCE_DOCUMENT_OR_ASSET' }, { file: 'docs/architecture.md', reason: 'NON_SOURCE_DOCUMENT_OR_ASSET' }], skippedFiles: ['README.md', 'docs/architecture.md'] }),
     }) as never);
     expect(result.status).toBe('VERIFICATION_PASSED');
+  });
+
+  it('rejects discovered source files silently omitted from recipe scope', () => {
+    const result = evaluateRedGreenVerification(base({
+      snapshotEvidence: snapshot({ discoveredFiles: ['src/chat.ts', 'src/unrelated-looking.ts'], skippedFiles: ['src/unrelated-looking.ts'] }),
+    }) as never);
+    expect(result.status).toBe('VERIFICATION_INCOMPLETE');
+    expect(result.reasonCodes).toContain('SNAPSHOT_EVIDENCE_INVALID');
+  });
+
+  it('requires patch targets within the retrieved analyzed recipe scope', () => {
+    const patch = { ...base().patch, targetFiles: ['src/unretrieved.ts'], sourceDigests: { 'src/unretrieved.ts': 'f'.repeat(64) }, resultingDigests: { 'src/unretrieved.ts': '0'.repeat(64) } };
+    const result = evaluateRedGreenVerification(base({ patch }) as never);
+    expect(result.status).toBe('VERIFICATION_INCOMPLETE');
+    expect(result.reasonCodes).toContain('AFFECTED_SOURCE_OUTSIDE_SNAPSHOT');
   });
 
   it('rejects contradictory complete evidence that marks a required source as skipped', () => {
