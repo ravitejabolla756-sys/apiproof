@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ApiProof, evaluateCorpus, evaluatePlanningCorpus, runFixturePatch, evaluatePatchCorpus, evaluateVerification, evaluateContracts, contractScenarios, verifyContracts, FakeContractHarness, verificationFixtures, verifyPatchedFixture, FakeSandbox, evaluateGithub, loadGitHubAppConfig, assertLiveConfig, NodeGitHubAppTokenProvider, FetchGitHubReadTransport, GitHubAppSourceControlProvider, runMigrateDryRun, runMigrateLive } from '@apiproof/core';
-import { TypeScriptRepositoryAnalyzer, RepositorySnapshot, runProductizationScan } from '@apiproof/analyzers';
+import { TypeScriptRepositoryAnalyzer, RepositorySnapshot } from '@apiproof/analyzers';
 import { StripeProvider, loadStripeRegistry, TwilioProvider, loadTwilioRegistry } from '@apiproof/providers';
 import { AnalysisError, EXCLUDED_DIRECTORIES, readJsonFile, TOOL_VERSION } from '@apiproof/shared';
 import { formatImpact, formatScan } from './format.js';
@@ -12,7 +12,7 @@ import { formatPlan, formatPlanningEvaluation } from './plan-format.js';
 import { formatPatch } from './patch-format.js';
 import { formatVerification } from './verification-format.js';
 import { formatContract } from './contract-format.js';
-import { loadLocalRepositorySnapshot } from './local-snapshot.js';
+import { scanLocalCompatibility } from './local-compatibility.js';
 
 const toolRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const help = `APIProof — offline compatibility analysis, planning, contracts and review-gated GitHub proposals
@@ -76,25 +76,18 @@ async function main(): Promise<void> {
       if (parsed.positionals.length !== 2 || !repository || parsed.values.provider || parsed.values.change || parsed.values['change-id'] || parsed.values.registry || parsed.values.corpus || parsed.values['with-model'] || parsed.values['confirm-controlled-write']) {
         throw new AnalysisError('INVALID_ARGUMENTS', 'Use compat-scan <clean-git-repository> [--json].');
       }
-      const snapshot = await loadLocalRepositorySnapshot(repository);
-      const analysis = await runProductizationScan({
-        repositoryId: `local:${snapshot.commitSha}`,
-        baselineSha: snapshot.commitSha,
-        scanId: `cli-${snapshot.commitSha}`,
-        files: snapshot.files,
-        snapshotComplete: snapshot.complete,
-      });
-      const result = { status: snapshot.complete ? 'COMPATIBILITY_SCAN_COMPLETED' : 'COMPATIBILITY_SCAN_INCOMPLETE', source: { commitSha: snapshot.commitSha, cleanWorktreeRequired: true, discoveredFiles: snapshot.discoveredFiles.length, analyzedInputFiles: snapshot.files.size, safeExcludedPaths: snapshot.safeExcludedFiles.length, limitations: snapshot.limitations }, analysis };
+      const result = await scanLocalCompatibility(repository);
+      const { analysis, source } = result;
       if (json) process.stdout.write(`${JSON.stringify(result)}\n`);
       else {
         const findings = analysis.compatibilityResults.filter((item) => item.status === 'AFFECTED');
-        const lines = [`MY OWL Compatibility Scan — ${result.status}`, `Commit: ${snapshot.commitSha}`, `Languages: ${analysis.languages.map((item) => `${item.language} (${item.evidence.length} evidence paths)`).join(', ') || 'none detected'}`, `Findings: ${findings.length}; reviewed changes considered: ${analysis.metrics.reviewedChangesConsidered}`, `Snapshot: ${snapshot.files.size} text files retrieved of ${snapshot.discoveredFiles.length} discovered; ${snapshot.safeExcludedFiles.length} safe exclusions`];
+        const lines = [`MY OWL Compatibility Scan — ${result.status}`, `Commit: ${source.commitSha}`, `Languages: ${analysis.languages.map((item) => `${item.language} (${item.evidence.length} evidence paths)`).join(', ') || 'none detected'}`, `Findings: ${findings.length}; reviewed changes considered: ${analysis.metrics.reviewedChangesConsidered}`, `Snapshot: ${source.analyzedInputFiles} text files retrieved of ${source.discoveredFiles} discovered; ${source.safeExcludedPaths} safe exclusions`];
         for (const finding of findings) lines.push(`  ${finding.providerId} ${finding.changeId}: ${finding.status}`);
-        for (const limitation of snapshot.limitations) lines.push(`Warning: ${limitation}`);
+        for (const limitation of source.limitations) lines.push(`Warning: ${limitation}`);
         lines.push('Offline static analysis only. No repository code was executed or transmitted. Findings require human review.');
         process.stdout.write(`${lines.join('\n')}\n`);
       }
-      if (!snapshot.complete) process.exitCode = 1;
+      if (!source.complete) process.exitCode = 1;
       return;
     }
     const providerName = parsed.values.provider ?? 'stripe';

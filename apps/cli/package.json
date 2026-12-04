@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "bin": {
-    "apiproof": "./dist/index.js"
+    "apiproof": "./dist/index.js",
+    "apiproof-mcp": "./dist/mcp.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
@@ -14,6 +15,8 @@
     "@apiproof/analyzers": "workspace:*",
     "@apiproof/core": "workspace:*",
     "@apiproof/providers": "workspace:*",
-    "@apiproof/shared": "workspace:*"
+    "@apiproof/shared": "workspace:*",
+    "@modelcontextprotocol/server": "2.4.0",
+    "zod": "^4.6.7"
   }
 }

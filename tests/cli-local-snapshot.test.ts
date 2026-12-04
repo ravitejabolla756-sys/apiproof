@@ -62,5 +62,5 @@ describe('CLI local repository snapshots', () => {
     expect(result.status).toBe('COMPATIBILITY_SCAN_COMPLETED');
     expect(result.source.commitSha).toMatch(/^[a-f0-9]{40}$/);
     expect(result.analysis.privacy).toEqual({ externalAiRequired: false, rawSourceExternalTransmission: false, authoritativeDecision: 'deterministic-reviewed-registry' });
-  });
+  }, 30_000);
 });

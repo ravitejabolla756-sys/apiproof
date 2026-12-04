@@ -37,6 +37,14 @@
 - Trusted PostgreSQL worker authorization remains externally unverified. Its local HMAC and SQLite tests passed **25/25**; the PostgreSQL-only integration remains gated on an approved disposable database.
 - Latest local changes after that commit include the compatibility empty-IR fix and fixture alignment; see current branch HEAD after the next focused regression checkpoint.
 
+### COMP-26 — Read-only local MCP server
+
+- Added the official `@modelcontextprotocol/server` 2.4.0 stdio SDK to the CLI package and exposed `pnpm apiproof:mcp` / `apiproof-mcp`.
+- The server advertises one tool only: `compat_scan`. It shares the CLI's exact clean-Git-HEAD snapshot and `runProductizationScan` path, with explicit read-only, idempotent, closed-world annotations.
+- The tool executes no repository code, performs no network/GitHub/database/migration operations, returns no source contents, and caps paths, usages, limitations and compatibility results in a 512 KiB response budget. Dirty repositories fail with a safe structured error.
+- Focused validation: CLI package typecheck and build passed; MCP protocol and CLI snapshot tests passed **5/5**. The protocol test performs initialize, tool listing and real stdio tool calls, verifies only one read-only tool is listed, checks the returned SHA against `git rev-parse HEAD`, verifies the 512 KiB cap, and confirms dirty-source errors do not expose source.
+- Full Phase 4 integrated regression, root typecheck, lint and production build remain required before the handoff.
+
 ## Remaining Phase 4 tasks
 
 - COMP-26 read-only MCP server.
