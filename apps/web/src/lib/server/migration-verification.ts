@@ -25,8 +25,8 @@ import {
   type ExecutionSandbox,
   type VerifiedMigrationArtifact,
 } from '@apiproof/core';
-import { MigrationPlanSchema, VerificationReportSchema } from '@apiproof/shared';
-import type { PlanningInput, VerificationReport } from '@apiproof/shared';
+import { MigrationPlanSchema, VerificationReportSchema, VerificationSnapshotEvidenceSchema } from '@apiproof/shared';
+import type { PlanningInput, VerificationReport, VerificationSnapshotEvidence } from '@apiproof/shared';
 import { getDatabase } from './db/index.js';
 import { isApprovedDynamicProductionChange, loadApprovedDynamicPatchRule, loadProviderRegistry } from './registry-utils.js';
 import { getWorkspaceGitHubInstallation } from './workspace-service.js';
@@ -37,6 +37,8 @@ export interface MigrationVerificationOptions {
   sandbox?: ExecutionSandbox;
   sourceFiles?: Readonly<Record<string, string>>;
   sourceSha?: string;
+  /** Test-only completeness evidence. Production derives this from the authenticated source snapshot. */
+  snapshotEvidence?: unknown;
 }
 
 export interface MigrationVerificationResult {
@@ -100,6 +102,46 @@ export async function verifyMigrationForProposal(input: { migration: MigrationVe
     const workspaceInput = { ...normalizedInput, repository: workspace.directory } as PlanningInput;
     if (workspacePlan.affectedLocations.length !== 1 || workspacePlan.affectedLocations[0]?.file !== input.finding.file_path) throw new Error('TARGET_PATH_MISMATCH: Approved migration target does not match the finding path.');
     const context = await buildPatchContext(workspace, workspaceInput, workspacePlan, dynamicPatchRule ? { rule: dynamicPatchRule } : undefined);
+    const recipeId = `migration/${input.finding.provider}/${input.finding.change_id}/v1`;
+    const defaultSnapshotEvidence: VerificationSnapshotEvidence = {
+      sourceSha: baselineSha,
+      recipeId,
+      requiredScope: [input.finding.file_path],
+      retrievedFiles: [...files.keys()].sort(),
+      analyzedFiles: [],
+      skippedFiles: [],
+      inaccessibleFiles: [],
+      parserFailures: [],
+      retrievalTruncated: false,
+      dependencyEvidence: 'UNAVAILABLE',
+      limitations: ['COMPATIBILITY_REANALYSIS_NOT_BOUND_TO_MIGRATION_SNAPSHOT'],
+      completeness: 'INCOMPLETE',
+    };
+    const snapshotParse = VerificationSnapshotEvidenceSchema.safeParse(input.options?.snapshotEvidence ?? defaultSnapshotEvidence);
+    const snapshotEvidence = snapshotParse.success ? snapshotParse.data : defaultSnapshotEvidence;
+    if (!snapshotParse.success || snapshotEvidence.sourceSha !== baselineSha || snapshotEvidence.recipeId !== recipeId
+      || snapshotEvidence.completeness !== 'COMPLETE'
+      || snapshotEvidence.requiredScope.some((file) => !snapshotEvidence.analyzedFiles.includes(file))) {
+      const incompleteReport = VerificationReportSchema.parse({
+        verificationId: `verification-incomplete-${input.migration.id}`,
+        patchId: `patch-${input.migration.id}`,
+        fixtureId: `migration-${input.migration.id.replace(/[^a-z0-9-]/gi, '-')}`,
+        status: 'VERIFICATION_INCOMPLETE',
+        workspace: workspace.directory,
+        steps: [],
+        summary: { buildPassed: false, typecheckPassed: false, testPassed: false, statement: 'Compatibility analysis is incomplete for the recipe-scoped source snapshot.' },
+        environment: { runtime: 'not-started', node: process.version, lifecycleScriptsEnabled: false, inheritedEnvironment: [] },
+        networkPolicy: { mode: 'NETWORK_DISABLED', enforced: true },
+        resourceLimits: { timeoutMs: 90000, memoryMb: 768, cpu: 'bounded', maxOutputBytes: 65536 },
+        artifacts: [],
+        warnings: ['ANALYSIS_INCOMPLETE', ...snapshotEvidence.limitations],
+        requiresHumanReview: true,
+      });
+      const wrapper = { schemaVersion: '1.0', migrationId: input.migration.id, repositoryId: input.repo.github_repository_id, baselineSha, snapshotEvidence, report: incompleteReport, evidence: null, failureReasons: ['ANALYSIS_INCOMPLETE'] };
+      await getDatabase().execute('UPDATE migrations SET verification_report = ?, status = ? WHERE id = ?', [JSON.stringify(wrapper), 'verification_unavailable', input.migration.id]);
+      failurePersisted = true;
+      throw new Error('VERIFICATION_INCOMPLETE: Recipe-scoped compatibility snapshot is not proven complete.');
+    }
     const generated = await createMigrationPatchAdapter({ mode: 'deterministic' }).generate(context);
     const patch = await applyCandidate(workspace, context, generated);
     if (patch.status !== 'PATCH_READY_FOR_VALIDATION' || !patch.files.length || patch.validation.some((item) => !item.passed)) throw new Error(`PATCH_REJECTED: Deterministic patch was not safely applied (${patch.status}).`);
