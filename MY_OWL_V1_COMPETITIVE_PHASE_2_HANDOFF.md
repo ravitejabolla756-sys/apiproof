@@ -13,7 +13,7 @@ The migration engine has a versioned, digest-bound recipe boundary and a determi
 3. **Real sandbox evidence:** Docker execution, pinned image identity, dependency provisioning, and cleanup have not been run in this environment.
 4. **External journey evidence:** live GitHub installation, scan, webhook, and Draft PR remain intentionally unexecuted.
 
-The regression setup supplies a random process-local SQLite seed credential when the test runner has not supplied one; it is never printed or persisted. The latest sequential full-suite run reached its final test file, with 36 file-level failures across 9 suites, but Vitest remained alive after printing results and did not emit aggregate counts. Neither the seed-password prerequisite nor SQLite EBUSY recurred. See the progress report for exact failing suites and focused green evidence.
+The regression setup supplies a random process-local SQLite seed credential when the test runner has not supplied one; it is never printed or persisted. The latest sequential full-suite run (before a test-only correction) reached its final test file with 36 file-level failures across 9 suites, but Vitest remained alive after printing results and did not emit aggregate counts. The one `verification-workspace` failure was corrected to assert that fake-sandbox evidence without snapshot/red-green binding is rejected; its focused test passes. The full suite has not been rerun after that correction. Neither the seed-password prerequisite nor SQLite EBUSY recurred. See the progress report for the exact earlier failing suites and current focused green evidence.
 
 ## Next safe work
 

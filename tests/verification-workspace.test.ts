@@ -182,15 +182,19 @@ describe('production verification workspace preparation', () => {
         sourceDigests: Object.fromEntries(patch.files.map((file) => [file.path, file.originalDigest])),
         resultingDigests: Object.fromEntries(patch.files.map((file) => [file.path, file.patchedDigest!])),
       });
-      validatePersistedMigrationEvidence(JSON.stringify({ baselineSha: 'a'.repeat(40), patchDigest: evidence.patchDigest, report: fakeVerified, evidence }), {
+      // The isolated fake sandbox proves patch mechanics and execution-contract
+      // behavior only. It does not carry a complete repository snapshot or a
+      // red/green proof bundle, so it must never satisfy the proposal evidence
+      // boundary even when every fake execution gate reports success.
+      expect(() => validatePersistedMigrationEvidence(JSON.stringify({ baselineSha: 'a'.repeat(40), patchDigest: evidence.patchDigest, report: fakeVerified, evidence }), {
         repositoryId: 'repo-typescript-fixture', baselineSha: 'a'.repeat(40), changeId: changeRecord.id, patchDigest: evidence.patchDigest,
-      });
+      })).toThrow(/GITHUB_EVIDENCE_STALE/);
       const priorNodeEnv = process.env.NODE_ENV;
       process.env.NODE_ENV = 'production';
       try {
         expect(() => validatePersistedMigrationEvidence(JSON.stringify({ baselineSha: 'a'.repeat(40), patchDigest: evidence.patchDigest, report: fakeVerified, evidence }), {
           repositoryId: 'repo-typescript-fixture', baselineSha: 'a'.repeat(40), changeId: changeRecord.id, patchDigest: evidence.patchDigest,
-        })).toThrow(/GITHUB_EVIDENCE_INCOMPLETE: Production proposal evidence must be execution-verified/);
+        })).toThrow(/GITHUB_EVIDENCE_STALE/);
       } finally {
         if (priorNodeEnv === undefined) delete process.env.NODE_ENV;
         else process.env.NODE_ENV = priorNodeEnv;
