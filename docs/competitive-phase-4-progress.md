@@ -47,7 +47,6 @@
 
 ## Remaining Phase 4 tasks
 
-- COMP-29 versioned compatibility intelligence API.
 - COMP-30 repository compatibility policies.
 - COMP-31 JSON, Markdown, SARIF and CSV exports.
 - COMP-32 shared compatibility engine integration across developer interfaces.
@@ -66,3 +65,9 @@ No push, deployment, production database access, migration, live GitHub write, e
 - The extension requires a trusted workspace, supports multi-root folder selection, uses an argument-array child-process call with no shell, maps evidence only to paths inside the selected repository, and reports incomplete snapshots as provisional.
 - Validation: extension typecheck and esbuild passed; report-mapping tests passed **3/3**; the compiled worker scanned a disposable committed fixture and returned `COMPATIBILITY_SCAN_COMPLETED` bound to its exact SHA. Changed-file ESLint passed.
 - The extension host/UI was not launched in this checkpoint. No VSIX packaging or marketplace publication was performed.
+
+### COMP-29 — Versioned compatibility intelligence API
+
+- Added authenticated `GET /api/v1/compatibility/intelligence` with shared strict `apiVersion: "v1"` schemas, deterministic SHA-256 `dataVersion`, official/reviewed registry projections, provider filtering and bounded 1–100 record cursor pagination.
+- Cursors bind to the complete registry data version and active provider filter; malformed, repeated, unknown and stale query inputs fail with safe 400 responses. Responses are private/no-store and contain no tenant repository data.
+- Validation: new API suite plus existing compatibility-proof API suite passed **5/5**; shared and web package typechecks passed.
