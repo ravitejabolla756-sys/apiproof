@@ -23,7 +23,7 @@
 - Root `pnpm typecheck`: passed.
 - Root `pnpm lint`: passed.
 - VS Code extension bundle: passed (`extension.js` 10.5 KB; scanner worker 15.2 MB).
-- Root build compiled shared, core, providers, analyzers and CLI, but Next.js could not complete because network access could not resolve Google Fonts (`Inter`, `JetBrains Mono`, `Newsreader`). The default Windows `.next-release` attempt also hit `EPERM`; using `NEXT_DIST_DIR=.next-phase4` removed that directory issue and isolated the font-fetch blocker.
+- Root `$env:NEXT_DIST_DIR='.next-phase4'; pnpm build` passed after the approved local build fetched Google Fonts. Next.js 15.5.29 compiled, checked types, generated all **88** static pages and collected traces; the VS Code extension bundle passed. The initial sandboxed build could not resolve Google Fonts, and Next.js' generated edits to `next-env.d.ts` and `tsconfig.json` were restored afterward.
 - PostgreSQL integration tests requiring external admin connection were skipped under the existing environment gate; no production or external database was contacted.
 
 ## Remaining gates outside this local Phase 4 closure

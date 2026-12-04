@@ -43,7 +43,7 @@
 - The server advertises one tool only: `compat_scan`. It shares the CLI's exact clean-Git-HEAD snapshot and `runProductizationScan` path, with explicit read-only, idempotent, closed-world annotations.
 - The tool executes no repository code, performs no network/GitHub/database/migration operations, returns no source contents, and caps paths, usages, limitations and compatibility results in a 512 KiB response budget. Dirty repositories fail with a safe structured error.
 - Focused validation: CLI package typecheck and build passed; MCP protocol and CLI snapshot tests passed **5/5**. The protocol test performs initialize, tool listing and real stdio tool calls, verifies only one read-only tool is listed, checks the returned SHA against `git rev-parse HEAD`, verifies the 512 KiB cap, and confirms dirty-source errors do not expose source.
-- Phase 4 closure validation is recorded below; full Next.js build remains blocked by unavailable Google Fonts network access.
+- Phase 4 closure validation is recorded below, including a successful isolated production build.
 
 ## Phase 4 tasks completed locally
 
@@ -70,7 +70,8 @@
 - The shared policy/completeness result is returned by CLI and MCP, surfaced in the VS Code output channel, returned by synchronous scan calls and persisted in the bounded async worker projection.
 - Focused CLI/MCP/VS Code integration tests pass. Full regression: **226 files passed, 3 skipped; 1,735 passed, 16 skipped, 19 todo, zero failures**.
 - Root `pnpm typecheck` and `pnpm lint` pass; the VS Code extension bundle passes.
-- Root `pnpm build` compiles shared/core/providers/analyzers/CLI, then Next.js fails at `next/font` because network access cannot resolve `fonts.googleapis.com` for Inter, JetBrains Mono and Newsreader. The default `.next-release` attempt also hit Windows `EPERM`; isolated `NEXT_DIST_DIR=.next-phase4` removed the directory error but confirmed the independent font-network blocker.
+- Root `$env:NEXT_DIST_DIR='.next-phase4'; pnpm build` passed after allowing the approved local build to fetch Google Fonts. Next.js 15.5.29 compiled, checked types, generated all **88** static pages and collected traces; the VS Code extension bundle also passed. The first sandboxed build could not resolve `fonts.googleapis.com`; the isolated elevated run completed successfully.
+- Next.js rewrote `apps/web/next-env.d.ts` and `apps/web/tsconfig.json` to reference `.next-phase4`; both generated edits were restored to the committed versions after the successful build.
 
 No push, deployment, production database access, migration, live GitHub write, external AI processing, marketplace publication, or billing activation has occurred.
 
