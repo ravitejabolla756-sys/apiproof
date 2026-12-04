@@ -4,20 +4,20 @@
 
 **PARTIAL LOCAL CHECKPOINT — production completion is blocked.**
 
-The migration engine now has a versioned, digest-bound recipe boundary and a single deterministic/AI-assist patch adapter. The existing isolated patch and verification machinery remains the execution boundary. The branch is local-only and has not been published.
+The migration engine has a versioned, digest-bound recipe boundary and a deterministic patch adapter. The migration verifier now derives baseline and post-patch compatibility proofs from the exact bounded snapshot, compares other reviewed changes for newly introduced incompatibilities, binds the proof to a verified recipe and commit SHA, and refuses verification when the analysis scope is incomplete. The branch is local-only and has not been published.
 
 ## Remaining blockers
 
-1. **Before/after proof integration:** `evaluateRedGreenVerification` is currently covered by contract tests but has no production caller. A production proposal must bind an `AFFECTED` baseline proof and a `NOT_AFFECTED` post-patch proof to the exact source, patch, and analyzer version before execution evidence can authorize a Draft PR.
+1. **Recipe-scoped completeness:** the TS/JS analyzer reports material limits (dynamic resolution, whole-program flow, and project-specific module behavior). These prevent proving that all affected operations have been found, so snapshots remain `INCOMPLETE`; the verifier does not produce `verified` evidence until a stronger recipe-scoped analyzer closes these gaps. Existing proposal tests also need explicitly approved deterministic recipe fixtures; none are synthesized for tests.
 2. **Trusted worker identity:** the production verification worker invokes proposal creation without the session/database worker context required by the production authorization boundary. This needs a database-owned trusted-worker bridge and an integration test against disposable PostgreSQL; the guard must not be removed.
 3. **Real sandbox evidence:** Docker execution, pinned image identity, dependency provisioning, and cleanup have not been run in this environment.
 4. **External journey evidence:** live GitHub installation, scan, webhook, and Draft PR remain intentionally unexecuted.
 
-The broad regression suite also requires an operator-supplied `APIPROOF_LOCAL_SEED_PASSWORD` and clean test-database lifecycle. That secret was not available and was not created or recorded; this is a local test-environment prerequisite, not evidence of a product regression.
+The regression setup supplies a random process-local SQLite seed credential when the test runner has not supplied one; it is never printed or persisted. The latest sequential full-suite run reached its final test file, with 36 file-level failures across 9 suites, but Vitest remained alive after printing results and did not emit aggregate counts. Neither the seed-password prerequisite nor SQLite EBUSY recurred. See the progress report for exact failing suites and focused green evidence.
 
 ## Next safe work
 
-- Build the analyzer-to-red/green evidence handoff using synthetic fixtures first, with no live GitHub or AI.
+- Extend analyzer coverage for recipe-scoped dynamic calls, aliases, and cross-file flows without relaxing source or resource limits.
 - Add a trusted-worker context contract and disposable PostgreSQL integration coverage.
 - Execute the real Docker sandbox only in an approved disposable environment.
 - Re-run the complete sequential local suite and update this handoff with exact evidence.

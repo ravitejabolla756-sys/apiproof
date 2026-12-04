@@ -18,11 +18,17 @@ Decision: an AI-assisted adapter can receive only the already-authorized plan, t
 
 Reason: customer source must not leave the controlled boundary and model output must remain subject to the existing patch validator.
 
-## D4 — Do not claim production red/green verification yet
+## D4 — Bind red/green verification to analyzed snapshots
 
-Decision: retain the existing `evaluateRedGreenVerification` contract and tests, but do not represent it as production evidence.
+Decision: the migration verifier must derive before/after proofs from the exact source and patched snapshots and call `evaluateRedGreenVerification`; caller-supplied completeness assertions are not accepted.
 
-Reason: independent inspection found no production caller that reconstructs before/after compatibility proofs from the exact source snapshot. Wiring that gate requires the analyzer/worker evidence contract and a disposable execution environment.
+Reason: a missing post-patch finding is not proof that all affected operations were removed. Completeness is bound to the reviewed recipe, source tree inventory, retrieved files, dependency versions, analyzer diagnostics, and exact commit.
+
+## D6 — Treat analyzer scope limitations as incomplete evidence
+
+Decision: record documented TS/JS analyzer limitations separately from unresolved blockers, but do not produce complete evidence while those limitations could hide a relevant operation.
+
+Reason: dynamic module behavior and the lack of whole-program analysis can leave affected operations undiscovered. The pipeline must remain unavailable until a recipe-scoped analyzer can rule them out.
 
 ## D5 — Preserve the worker proposal blocker
 

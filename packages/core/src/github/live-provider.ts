@@ -356,7 +356,7 @@ export class FetchGitHubReadTransport implements GitHubReadTransport {
   }
 }
 
-export class GitHubAppSourceControlProvider implements Pick<SourceControlProvider, 'getRepository' | 'getDefaultBranch' | 'readTree' | 'readFile' | 'operationAllowed' | 'hasActiveProposal'> {
+export class GitHubAppSourceControlProvider implements Pick<SourceControlProvider, 'getRepository' | 'getDefaultBranch' | 'readTree' | 'readTreeWithMetadata' | 'readFile' | 'operationAllowed' | 'hasActiveProposal'> {
   constructor(
     private readonly config: GitHubAppConfig,
     private readonly tokens: InstallationTokenProvider,
@@ -414,17 +414,21 @@ export class GitHubAppSourceControlProvider implements Pick<SourceControlProvide
     return { name: repository.defaultBranch, sha };
   }
 
-  async readTree(sha: string): Promise<string[]> {
+  async readTreeWithMetadata(sha: string): Promise<{ paths: string[]; truncated: boolean }> {
     const repository = await this.getRepository();
     const result = await this.read(`/repos/${encodeURIComponent(repository.owner)}/${encodeURIComponent(repository.repository)}/git/trees/${encodeURIComponent(sha)}?recursive=1`);
     if (result.status !== 200 || typeof result.body !== 'object' || result.body === null) {
-      return [];
+      throw new Error('GITHUB_TREE_UNAVAILABLE');
     }
     const body = result.body as Record<string, unknown>;
     const tree = Array.isArray(body.tree) ? body.tree : [];
-    return tree
+    return { paths: tree
       .filter((entry): entry is Record<string, unknown> => typeof entry === 'object' && entry !== null && entry.type === 'blob' && typeof entry.path === 'string')
-      .map((entry) => String(entry.path));
+      .map((entry) => String(entry.path)), truncated: body.truncated !== false };
+  }
+
+  async readTree(sha: string): Promise<string[]> {
+    return (await this.readTreeWithMetadata(sha)).paths;
   }
 
   async readFile(filePath: string, sha: string): Promise<string> {

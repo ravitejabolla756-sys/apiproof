@@ -26,19 +26,21 @@ import {
   type VerifiedMigrationArtifact,
 } from '@apiproof/core';
 import { MigrationPlanSchema, VerificationReportSchema, VerificationSnapshotEvidenceSchema } from '@apiproof/shared';
-import type { PlanningInput, VerificationReport, VerificationSnapshotEvidence } from '@apiproof/shared';
+import { buildMigrationRecipe, evaluateRedGreenVerification } from '@apiproof/shared';
+import type { PlanningInput, VerificationReport, VerificationSnapshotEvidence, CompatibilityResult } from '@apiproof/shared';
+import { DISCOVERY_PROVIDERS } from '@apiproof/providers';
+import { RepositorySnapshot, TypeScriptRepositoryAnalyzer, usageFindingToCompatibilityUsage, evaluateRegisteredCompatibility } from '@apiproof/analyzers';
 import { getDatabase } from './db/index.js';
-import { isApprovedDynamicProductionChange, loadApprovedDynamicPatchRule, loadProviderRegistry } from './registry-utils.js';
+import { isApprovedDynamicProductionChange, loadActiveProductionRegistry, loadApprovedDynamicPatchRule, loadProviderRegistry } from './registry-utils.js';
 import { getWorkspaceGitHubInstallation } from './workspace-service.js';
 import { createSyntheticTestFixtureFiles } from './test-fixture-source.js';
-import { readBoundMigrationProof } from './migration-proof.js';
+import { digestMigrationProofBundle, readBoundMigrationProof } from './migration-proof.js';
+import { getVerifiedMigrationRecipeForChange } from './migration-recipe-library.js';
 
 export interface MigrationVerificationOptions {
   sandbox?: ExecutionSandbox;
   sourceFiles?: Readonly<Record<string, string>>;
   sourceSha?: string;
-  /** Test-only completeness evidence. Production derives this from the authenticated source snapshot. */
-  snapshotEvidence?: unknown;
 }
 
 export interface MigrationVerificationResult {
@@ -84,8 +86,22 @@ export async function verifyMigrationForProposal(input: { migration: MigrationVe
     const dynamicChange = await isApprovedDynamicProductionChange(input.finding.provider, input.finding.change_id, input.repo.workspace_id);
     const dynamicPatchRule = await loadApprovedDynamicPatchRule(input.finding.provider, input.finding.change_id, input.repo.workspace_id);
     if (dynamicChange && !dynamicPatchRule) throw new Error('DYNAMIC_REMEDIATION_UNAVAILABLE: Approved dynamic finding has no source-bound executable migration template; review-only remediation is required.');
+    const verifiedRecipe = getVerifiedMigrationRecipeForChange(process.cwd(), input.finding.provider, input.finding.change_id)
+      ?? (dynamicChange && dynamicPatchRule ? buildMigrationRecipe({
+        providerId: input.finding.provider,
+        changeId: input.finding.change_id,
+        changeDigest: dynamicPatchRule.changeDigest,
+        transformation: dynamicPatchRule.transformation,
+        supportedLanguages: ['typescript', 'javascript'],
+        sources: [...new Set([...(change.sourceUrl ? [change.sourceUrl] : []), ...(change.evidenceSources ?? []).map((source) => source.url)])],
+        limitations: ['Bound to the workspace-approved, source-validated deterministic rule; static analysis limits still apply.'],
+      }) : undefined);
+    if (!verifiedRecipe) throw new Error('MIGRATION_RECIPE_UNVERIFIED: No digest-bound reviewed deterministic recipe exists for this change.');
 
-    const files = input.options?.sourceFiles ? new Map(Object.entries(input.options.sourceFiles)) : await fetchExactSource(input.repo, baselineSha);
+    const sourceSnapshot = input.options?.sourceFiles
+      ? { files: new Map(Object.entries(input.options.sourceFiles)), discoveredFiles: Object.keys(input.options.sourceFiles), skippedFiles: [], inaccessibleFiles: [], retrievalTruncated: false }
+      : await fetchExactSource(input.repo, baselineSha);
+    const files = sourceSnapshot.files;
     assertVerificationWorkspaceBounds(files);
     const source = files.get(input.finding.file_path);
     if (source === undefined) throw new Error(`SOURCE_FILE_NOT_FOUND: ${input.finding.file_path} was not present at baseline ${baselineSha}.`);
@@ -102,46 +118,8 @@ export async function verifyMigrationForProposal(input: { migration: MigrationVe
     const workspaceInput = { ...normalizedInput, repository: workspace.directory } as PlanningInput;
     if (workspacePlan.affectedLocations.length !== 1 || workspacePlan.affectedLocations[0]?.file !== input.finding.file_path) throw new Error('TARGET_PATH_MISMATCH: Approved migration target does not match the finding path.');
     const context = await buildPatchContext(workspace, workspaceInput, workspacePlan, dynamicPatchRule ? { rule: dynamicPatchRule } : undefined);
-    const recipeId = `migration/${input.finding.provider}/${input.finding.change_id}/v1`;
-    const defaultSnapshotEvidence: VerificationSnapshotEvidence = {
-      sourceSha: baselineSha,
-      recipeId,
-      requiredScope: [input.finding.file_path],
-      retrievedFiles: [...files.keys()].sort(),
-      analyzedFiles: [],
-      skippedFiles: [],
-      inaccessibleFiles: [],
-      parserFailures: [],
-      retrievalTruncated: false,
-      dependencyEvidence: 'UNAVAILABLE',
-      limitations: ['COMPATIBILITY_REANALYSIS_NOT_BOUND_TO_MIGRATION_SNAPSHOT'],
-      completeness: 'INCOMPLETE',
-    };
-    const snapshotParse = VerificationSnapshotEvidenceSchema.safeParse(input.options?.snapshotEvidence ?? defaultSnapshotEvidence);
-    const snapshotEvidence = snapshotParse.success ? snapshotParse.data : defaultSnapshotEvidence;
-    if (!snapshotParse.success || snapshotEvidence.sourceSha !== baselineSha || snapshotEvidence.recipeId !== recipeId
-      || snapshotEvidence.completeness !== 'COMPLETE'
-      || snapshotEvidence.requiredScope.some((file) => !snapshotEvidence.analyzedFiles.includes(file))) {
-      const incompleteReport = VerificationReportSchema.parse({
-        verificationId: `verification-incomplete-${input.migration.id}`,
-        patchId: `patch-${input.migration.id}`,
-        fixtureId: `migration-${input.migration.id.replace(/[^a-z0-9-]/gi, '-')}`,
-        status: 'VERIFICATION_INCOMPLETE',
-        workspace: workspace.directory,
-        steps: [],
-        summary: { buildPassed: false, typecheckPassed: false, testPassed: false, statement: 'Compatibility analysis is incomplete for the recipe-scoped source snapshot.' },
-        environment: { runtime: 'not-started', node: process.version, lifecycleScriptsEnabled: false, inheritedEnvironment: [] },
-        networkPolicy: { mode: 'NETWORK_DISABLED', enforced: true },
-        resourceLimits: { timeoutMs: 90000, memoryMb: 768, cpu: 'bounded', maxOutputBytes: 65536 },
-        artifacts: [],
-        warnings: ['ANALYSIS_INCOMPLETE', ...snapshotEvidence.limitations],
-        requiresHumanReview: true,
-      });
-      const wrapper = { schemaVersion: '1.0', migrationId: input.migration.id, repositoryId: input.repo.github_repository_id, baselineSha, snapshotEvidence, report: incompleteReport, evidence: null, failureReasons: ['ANALYSIS_INCOMPLETE'] };
-      await getDatabase().execute('UPDATE migrations SET verification_report = ?, status = ? WHERE id = ?', [JSON.stringify(wrapper), 'verification_unavailable', input.migration.id]);
-      failurePersisted = true;
-      throw new Error('VERIFICATION_INCOMPLETE: Recipe-scoped compatibility snapshot is not proven complete.');
-    }
+    if (context.changeDigest !== verifiedRecipe.changeDigest) throw new Error('MIGRATION_RECIPE_STALE: Recipe digest does not match the canonical deterministic patch change.');
+    const recipeId = verifiedRecipe.recipeId;
     const generated = await createMigrationPatchAdapter({ mode: 'deterministic' }).generate(context);
     const patch = await applyCandidate(workspace, context, generated);
     if (patch.status !== 'PATCH_READY_FOR_VALIDATION' || !patch.files.length || patch.validation.some((item) => !item.passed)) throw new Error(`PATCH_REJECTED: Deterministic patch was not safely applied (${patch.status}).`);
@@ -158,6 +136,40 @@ export async function verifyMigrationForProposal(input: { migration: MigrationVe
     const sourceDigests = Object.fromEntries(patch.files.map((file) => [file.path, file.originalDigest]));
     const resultingDigests = Object.fromEntries(patch.files.map((file) => [file.path, file.patchedDigest ?? digest(patchContent[file.path]!) ]));
     attemptedPatch = { patchDigest, patchContent, patchDiff, targetFiles, sourceDigests, resultingDigests };
+
+    const afterFiles = new Map(files);
+    for (const [file, content] of Object.entries(patchContent)) afterFiles.set(file, content);
+    const productionRegistry = await loadActiveProductionRegistry(input.repo.workspace_id);
+    const recipeEvidence = await analyzeMigrationSnapshot({
+      files, afterFiles, sourceSha: baselineSha, recipeId, changeId: input.finding.change_id,
+      recipeLimitations: verifiedRecipe.limitations,
+      providerId: input.finding.provider, registry: productionRegistry,
+      discoveredFiles: sourceSnapshot.discoveredFiles, skippedFiles: sourceSnapshot.skippedFiles,
+      inaccessibleFiles: sourceSnapshot.inaccessibleFiles, retrievalTruncated: sourceSnapshot.retrievalTruncated,
+    });
+    const snapshotEvidence = recipeEvidence.snapshotEvidence;
+    if (snapshotEvidence.completeness !== 'COMPLETE' || recipeEvidence.beforeProof.status !== 'AFFECTED' || recipeEvidence.afterProof.status !== 'NOT_AFFECTED' || recipeEvidence.newlyAffectedChanges.length) {
+      const incomplete = snapshotEvidence.completeness !== 'COMPLETE';
+      const report = VerificationReportSchema.parse({
+        verificationId: `verification-${incomplete ? 'incomplete' : 'failed'}-${input.migration.id}`,
+        patchId: `patch-${input.migration.id}`,
+        fixtureId: `migration-${input.migration.id.replace(/[^a-z0-9-]/gi, '-')}`,
+        status: incomplete ? 'VERIFICATION_INCOMPLETE' : 'VERIFICATION_FAILED',
+        workspace: workspace.directory,
+        steps: [],
+        summary: { buildPassed: false, typecheckPassed: false, testPassed: false, statement: incomplete ? 'Compatibility analysis is incomplete for the recipe-scoped source snapshot.' : 'Red/green compatibility requirements were not satisfied.' },
+        environment: { runtime: 'not-started', node: process.version, lifecycleScriptsEnabled: false, inheritedEnvironment: [] },
+        networkPolicy: { mode: 'NETWORK_DISABLED', enforced: true },
+        resourceLimits: { timeoutMs: 90000, memoryMb: 768, cpu: 'bounded', maxOutputBytes: 65536 },
+        artifacts: [],
+        warnings: [incomplete ? 'ANALYSIS_INCOMPLETE' : 'RED_GREEN_COMPATIBILITY_FAILED', ...snapshotEvidence.limitations, ...recipeEvidence.newlyAffectedChanges.map((id) => `NEW_INCOMPATIBILITY:${id}`)],
+        requiresHumanReview: true,
+      });
+      const wrapper = { schemaVersion: '1.0', migrationId: input.migration.id, repositoryId: input.repo.github_repository_id, baselineSha, snapshotEvidence, beforeProof: recipeEvidence.beforeProof, afterProof: recipeEvidence.afterProof, report, evidence: null, failureReasons: [incomplete ? 'ANALYSIS_INCOMPLETE' : 'RED_GREEN_COMPATIBILITY_FAILED'] };
+      await getDatabase().execute('UPDATE migrations SET patch_digest = ?, patch_content = ?, patch_diff = ?, verification_report = ?, status = ? WHERE id = ?', [patchDigest, JSON.stringify(patchContent), patchDiff, JSON.stringify(wrapper), incomplete ? 'verification_unavailable' : 'verification_failed', input.migration.id]);
+      failurePersisted = true;
+      throw new Error(incomplete ? 'VERIFICATION_INCOMPLETE: Recipe-scoped compatibility snapshot is not proven complete.' : 'VERIFICATION_FAILED: Red/green compatibility verification failed.');
+    }
 
     // Persist the freshly generated patch before execution. A failed run has
     // patch provenance but no verification evidence and cannot authorize PR creation.
@@ -182,9 +194,21 @@ export async function verifyMigrationForProposal(input: { migration: MigrationVe
         warnings: [...report.warnings, `Verification modified tracked source or configuration: ${workspaceDrift.join(', ')}`],
       });
     }
-    const reportDigest = digest(JSON.stringify(report));
     const passed = report.status === 'VERIFICATION_PASSED';
-    const evidence = passed ? createVerificationEvidence({
+    const redGreen = evaluateRedGreenVerification({
+      verificationId: report.verificationId, repositoryId: input.repo.github_repository_id, baselineSha,
+      changeId: input.finding.change_id, snapshotEvidence, beforeProof: recipeEvidence.beforeProof, afterProof: recipeEvidence.afterProof,
+      patch: { applied: true, patchDigest, targetFiles, sourceDigests, resultingDigests },
+      gates: [
+        { name: 'build', passed: report.summary.buildPassed, outputDigest: report.steps.find((step) => step.stage === 'BUILD')?.stdoutDigest ?? null },
+        { name: 'typecheck', passed: report.summary.typecheckPassed, outputDigest: report.steps.find((step) => step.stage === 'TYPECHECK')?.stdoutDigest ?? null },
+        { name: 'test', passed: report.summary.testPassed, outputDigest: report.steps.find((step) => step.stage === 'TEST')?.stdoutDigest ?? null },
+      ],
+      compatibilityDiffs: recipeEvidence.compatibilityDiffs,
+    });
+    const redGreenPassed = redGreen.status === 'VERIFICATION_PASSED';
+    const proofBundleDigest = digestMigrationProofBundle({ report, snapshotEvidence, beforeProof: recipeEvidence.beforeProof, afterProof: recipeEvidence.afterProof, redGreen });
+    const evidence = passed && redGreenPassed ? createVerificationEvidence({
       repositoryId: input.repo.github_repository_id,
       baselineSha,
       changeId: input.finding.change_id,
@@ -196,16 +220,16 @@ export async function verifyMigrationForProposal(input: { migration: MigrationVe
       contractPassed: passed && patch.validation.every((item) => item.passed),
       verificationId: report.verificationId,
       verificationStatus: report.status,
-      verificationReportDigest: reportDigest,
+      verificationReportDigest: proofBundleDigest,
       targetFiles,
       sourceDigests,
       resultingDigests,
     }) : null;
-    const wrapper = { schemaVersion: '1.0', migrationId: input.migration.id, repositoryId: input.repo.github_repository_id, baselineSha, patchDigest, targetFiles, sourceDigests, resultingDigests, report, evidence, failureReasons: passed ? [] : [...workspaceDrift.map((file) => `VERIFICATION_WORKSPACE_MUTATED: ${file}`), report.status] };
+    const wrapper = { schemaVersion: '1.0', migrationId: input.migration.id, repositoryId: input.repo.github_repository_id, baselineSha, patchDigest, targetFiles, sourceDigests, resultingDigests, snapshotEvidence, beforeProof: recipeEvidence.beforeProof, afterProof: recipeEvidence.afterProof, redGreen, report, evidence, failureReasons: passed && redGreenPassed ? [] : [...workspaceDrift.map((file) => `VERIFICATION_WORKSPACE_MUTATED: ${file}`), report.status, ...redGreen.reasonCodes] };
     const db = getDatabase();
-    await db.execute('UPDATE migrations SET patch_digest = ?, patch_content = ?, patch_diff = ?, verification_report = ?, status = ? WHERE id = ?', [patchDigest, JSON.stringify(patchContent), patchDiff, JSON.stringify(wrapper), passed ? 'verified' : 'verification_failed', input.migration.id]);
+    await db.execute('UPDATE migrations SET patch_digest = ?, patch_content = ?, patch_diff = ?, verification_report = ?, status = ? WHERE id = ?', [patchDigest, JSON.stringify(patchContent), patchDiff, JSON.stringify(wrapper), passed && redGreenPassed ? 'verified' : 'verification_failed', input.migration.id]);
     failurePersisted = true;
-    if (!passed || !evidence) throw new Error(`VERIFICATION_FAILED: ${report.status}`);
+    if (!passed || !redGreenPassed || !evidence) throw new Error(`VERIFICATION_FAILED: ${report.status}; red-green=${redGreen.status}`);
     return { patchDigest, patchContent, patchDiff: patch.files.map((file) => file.unifiedDiff).join('\n'), evidence, report, wrapper };
   } catch (error: unknown) {
     if (!failurePersisted) {
@@ -220,9 +244,23 @@ export async function verifyMigrationForProposal(input: { migration: MigrationVe
 
 async function persistVerificationFailure(input: { migration: MigrationVerificationMigration; repo: MigrationVerificationRepo }, baselineSha: string | undefined, error: unknown, attemptedPatch?: { patchDigest: string; patchContent: Record<string, string>; patchDiff: string; targetFiles: string[]; sourceDigests: Record<string, string>; resultingDigests: Record<string, string> }): Promise<void> {
   const reason = error instanceof Error ? error.message : String(error);
-  const status = /Docker exit unavailable|Docker CLI unavailable|VERIFICATION_DOCKER_.*UNAVAILABLE|VERIFICATION_PINNED_IMAGE_UNAVAILABLE/.test(reason)
+  const status = /VERIFICATION_INCOMPLETE|VERIFICATION_WORKSPACE_(?:FILE|SIZE)_LIMIT|GITHUB_TREE_UNAVAILABLE/.test(reason)
+    ? 'verification_unavailable'
+    : /Docker exit unavailable|Docker CLI unavailable|VERIFICATION_DOCKER_.*UNAVAILABLE|VERIFICATION_PINNED_IMAGE_UNAVAILABLE/.test(reason)
     ? 'verification_unavailable'
     : 'verification_failed';
+  const incomplete = status === 'verification_unavailable' && /VERIFICATION_INCOMPLETE|VERIFICATION_WORKSPACE_(?:FILE|SIZE)_LIMIT|GITHUB_TREE_UNAVAILABLE/.test(reason);
+  const report = incomplete ? VerificationReportSchema.parse({
+    verificationId: `verification-incomplete-${input.migration.id}`,
+    patchId: `patch-${input.migration.id}`,
+    fixtureId: `migration-${input.migration.id.replace(/[^a-z0-9-]/gi, '-')}`,
+    status: 'VERIFICATION_INCOMPLETE', workspace: 'not-created', steps: [],
+    summary: { buildPassed: false, typecheckPassed: false, testPassed: false, statement: 'Required source evidence exceeded available or permitted analysis scope.' },
+    environment: { runtime: 'not-started', node: process.version, lifecycleScriptsEnabled: false, inheritedEnvironment: [] },
+    networkPolicy: { mode: 'NETWORK_DISABLED', enforced: true },
+    resourceLimits: { timeoutMs: 90000, memoryMb: 768, cpu: 'bounded', maxOutputBytes: 65536 },
+    artifacts: [], warnings: ['ANALYSIS_INCOMPLETE'], requiresHumanReview: true,
+  }) : null;
   const wrapper = {
     schemaVersion: '1.0',
     migrationId: input.migration.id,
@@ -232,9 +270,10 @@ async function persistVerificationFailure(input: { migration: MigrationVerificat
     targetFiles: attemptedPatch?.targetFiles ?? [],
     sourceDigests: attemptedPatch?.sourceDigests ?? {},
     resultingDigests: attemptedPatch?.resultingDigests ?? {},
-    report: null,
+    report,
     evidence: null,
     failureReasons: [reason],
+    ...(incomplete ? { analysisStatus: 'INCOMPLETE' as const } : {}),
     failedAt: new Date().toISOString(),
   };
   if (attemptedPatch) {
@@ -249,27 +288,157 @@ export function validatePersistedMigrationEvidence(raw: string | null | undefine
   readBoundMigrationProof(raw, expected);
 }
 
-async function fetchExactSource(repo: MigrationVerificationRepo, baselineSha: string): Promise<Map<string, string>> {
+type MigrationSourceSnapshot = { files: Map<string, string>; discoveredFiles: string[]; skippedFiles: string[]; inaccessibleFiles: string[]; retrievalTruncated: boolean };
+
+async function fetchExactSource(repo: MigrationVerificationRepo, baselineSha: string): Promise<MigrationSourceSnapshot> {
   const installation = await getWorkspaceGitHubInstallation(repo.workspace_id);
   if (!installation) {
     if (process.env.NODE_ENV !== 'test') throw new Error('WORKSPACE_GITHUB_NOT_CONNECTED: Exact source retrieval requires an active GitHub installation.');
     // Use the same deterministic fixture bytes as the offline scan. An
     // ambient developer checkout must never change source digests or evidence
     // locations between local and hosted test runs.
-    return createSyntheticTestFixtureFiles(repo.name);
+    const files = createSyntheticTestFixtureFiles(repo.name);
+    return { files, discoveredFiles: [...files.keys()].sort(), skippedFiles: [], inaccessibleFiles: [], retrievalTruncated: false };
   }
   const config = loadGitHubAppConfig();
   const tokens = new NodeGitHubAppTokenProvider(config, { allowAnyRepository: true });
   const provider = new GitHubAppSourceControlProvider({ ...config, installationId: installation.installationId, repositoryId: repo.github_repository_id, owner: repo.owner, repository: repo.name }, tokens, new FetchGitHubReadTransport());
-  const tree = await provider.readTree(baselineSha);
+  const treeEvidence = provider.readTreeWithMetadata ? await provider.readTreeWithMetadata(baselineSha) : undefined;
+  const tree = treeEvidence?.paths ?? await provider.readTree(baselineSha);
   const files = new Map<string, string>();
   const selectedFiles = tree.filter(isVerificationWorkspacePath);
   assertVerificationWorkspaceBounds(new Map(selectedFiles.map((file) => [file, ''])));
+  const inaccessibleFiles: string[] = [];
   for (const file of selectedFiles) {
-    files.set(file, await provider.readFile(file, baselineSha));
+    try { files.set(file, await provider.readFile(file, baselineSha)); }
+    catch { inaccessibleFiles.push(file); }
     assertVerificationWorkspaceBounds(files);
   }
-  return files;
+  return { files, discoveredFiles: tree.sort(), skippedFiles: tree.filter((file) => !selectedFiles.includes(file)).sort(), inaccessibleFiles: inaccessibleFiles.sort(), retrievalTruncated: treeEvidence?.truncated ?? true };
+}
+
+async function analyzeMigrationSnapshot(input: {
+  files: Map<string, string>; afterFiles: Map<string, string>; sourceSha: string; recipeId: string; changeId: string; providerId: string;
+  recipeLimitations: string[];
+  registry: Awaited<ReturnType<typeof loadActiveProductionRegistry>>; discoveredFiles: string[]; skippedFiles: string[]; inaccessibleFiles: string[]; retrievalTruncated: boolean;
+}): Promise<{ snapshotEvidence: VerificationSnapshotEvidence; beforeProof: CompatibilityResult; afterProof: CompatibilityResult; newlyAffectedChanges: string[]; compatibilityDiffs: Array<{ before: CompatibilityResult; after: CompatibilityResult }> }> {
+  const relevantExtension = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/i;
+  const safelyExcludedSegment = /^(?:node_modules|\.git)$/i;
+  const isSafeNonCode = (file: string): boolean => {
+    const basename = file.split('/').at(-1)!.toLowerCase();
+    return /\.(?:md|mdown|txt|rst|adoc|png|jpe?g|gif|svg|webp|ico|woff2?|ttf|otf|pdf|mp[34]|webm|zip|gz|br)$/i.test(file)
+      || /^(?:readme|license|licence|notice|changelog|authors|contributors)(?:\..*)?$/.test(basename)
+      || ['.gitignore', '.gitattributes', '.editorconfig'].includes(basename);
+  };
+  const sourceFiles = input.discoveredFiles.filter((file) => relevantExtension.test(file) && !file.split('/').some((segment) => safelyExcludedSegment.test(segment)));
+  const metadataFiles = input.discoveredFiles.filter((file) => /(^|\/)(?:package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|pnpm-workspace\.yaml|tsconfig(?:\.[^/]+)?\.json)$/.test(file));
+  const knownScopeFiles = new Set([...sourceFiles, ...metadataFiles]);
+  const unclassifiedFiles = input.discoveredFiles.filter((file) => !knownScopeFiles.has(file)
+    && !file.split('/').some((segment) => safelyExcludedSegment.test(segment))
+    && !isSafeNonCode(file));
+  const unsupportedFiles = input.discoveredFiles.filter((file) => /\.(?:vue|svelte|astro|mdx|html?|dart|py|pyi|go|java|kt|kts|cs|rb|php|rs|swift|m|mm|c|h|cc|cpp|cxx|scala|sc|ex|exs|clj|cljs|fs|fsx|vb|r|R|ipynb|sh|bash|zsh|fish|pl|pm|sql|graphql|gql|sol|elm|wxs|wxml)$/i.test(file)
+    && !file.split('/').some((segment) => safelyExcludedSegment.test(segment)));
+  const requiredScope = [...new Set([...knownScopeFiles, ...unclassifiedFiles])].sort();
+  const sourceAvailable = new Set(input.files.keys());
+  const missingRequired = requiredScope.filter((file) => !sourceAvailable.has(file));
+  const recipeLimitations: string[] = [];
+  if (unsupportedFiles.length) recipeLimitations.push('UNSUPPORTED_SOURCE_LANGUAGE_PRESENT');
+  if (missingRequired.length) recipeLimitations.push('REQUIRED_SOURCE_UNAVAILABLE');
+  if (input.inaccessibleFiles.length) recipeLimitations.push('SOURCE_RETRIEVAL_FAILED');
+  if (input.skippedFiles.some((file) => relevantExtension.test(file))) recipeLimitations.push('RELEVANT_SOURCE_EXCLUDED_BY_WORKSPACE_POLICY');
+  if (unclassifiedFiles.length) recipeLimitations.push('UNCLASSIFIED_OR_UNSUPPORTED_REPOSITORY_FILES');
+  if (input.retrievalTruncated) recipeLimitations.push('GIT_TREE_COMPLETENESS_UNAVAILABLE_OR_TRUNCATED');
+
+  const definition = DISCOVERY_PROVIDERS.find((candidate) => candidate.id === input.providerId);
+  const change = input.registry.byChangeId.get(input.changeId);
+  if (!definition || !change) throw new Error('COMPATIBILITY_CHANGE_NOT_REGISTERED_FOR_SNAPSHOT');
+  const packageName = change.affectedPackages?.find((name) => definition.packageIdentifiers.includes(name)) ?? definition.packageIdentifiers[0] ?? input.providerId;
+  const provider = { id: definition.id, packageName, constructorExports: definition.constructorExports ?? [] };
+  const sourceSnapshot = RepositorySnapshot.fromMemory(`/verification/${input.providerId}`, new Map(input.files));
+  const afterSnapshot = RepositorySnapshot.fromMemory(`/verification/${input.providerId}`, new Map(input.afterFiles));
+  const analyzer = new TypeScriptRepositoryAnalyzer();
+  // This analyzer is deterministic, read-only, and operates on the in-memory exact-SHA snapshot only.
+  const analyze = (snapshot: RepositorySnapshot) => analyzer.analyze(snapshot, provider);
+  const [beforeScan, afterScan] = await Promise.all([analyze(sourceSnapshot), analyze(afterSnapshot)]);
+  const parserFailures = [...new Set([...beforeScan.diagnostics, ...afterScan.diagnostics]
+    .filter((diagnostic) => /SYNTAX|PARSE|INVALID|UNREADABLE|SIZE_LIMIT|LOCKFILE|MANIFEST/i.test(diagnostic.code))
+    .map((diagnostic) => diagnostic.file ?? diagnostic.code))].sort();
+  const analyzedSourceFiles = [...sourceSnapshot.sources.keys()].sort();
+  const analyzerMetadataFiles = metadataFiles.filter((file) => /(^|\/)(?:package\.json|package-lock\.json|pnpm-lock\.yaml)$/.test(file));
+  const analyzedFiles = [...new Set([...analyzedSourceFiles, ...analyzerMetadataFiles.filter((file) => input.files.has(file))])].sort();
+  if (requiredScope.some((file) => !analyzedFiles.includes(file))) recipeLimitations.push('REQUIRED_SCOPE_NOT_ANALYZED');
+  const scanCoverageComplete = beforeScan.coverage.complete && afterScan.coverage.complete
+    && beforeScan.coverage.filesAnalyzed === sourceFiles.filter((file) => input.files.has(file)).length
+    && afterScan.coverage.filesAnalyzed === sourceFiles.filter((file) => input.afterFiles.has(file)).length;
+  if (!scanCoverageComplete) recipeLimitations.push('ANALYZER_COVERAGE_INCOMPLETE');
+  if (sourceSnapshot.diagnostics.length || afterSnapshot.diagnostics.length) recipeLimitations.push('SNAPSHOT_SANITIZATION_OR_ANALYZER_DIAGNOSTICS');
+  if (beforeScan.coverage.limitations.length || afterScan.coverage.limitations.length) recipeLimitations.push('STATIC_ANALYSIS_LIMITATIONS_PREVENT_ABSENCE_PROOF');
+
+  const versionFor = (scan: typeof beforeScan, changeId: string): { declaredVersion: string | null; resolvedVersion: string | null; source: 'installed' | 'lockfile' | 'declared-exact' | 'unknown' } => {
+    const activeChange = input.registry.byChangeId.get(changeId);
+    const pkg = activeChange?.affectedPackages?.find((name) => definition.packageIdentifiers.includes(name)) ?? packageName;
+    const dependency = scan.dependencies.find((item) => item.packageName === pkg);
+    const resolution = dependency?.versionResolution;
+    return {
+      declaredVersion: dependency?.declarations.find((entry) => entry.section === 'dependencies' || entry.section === 'devDependencies')?.range ?? null,
+      resolvedVersion: resolution?.version ?? dependency?.installedVersion ?? dependency?.lockedVersion ?? null,
+      source: resolution?.source ?? (dependency?.installedVersion ? 'installed' : dependency?.lockedVersion ? 'lockfile' : 'unknown'),
+    };
+  };
+  const targetVersion = versionFor(beforeScan, input.changeId);
+  const versionEvidenceSufficient = change.affectedVersionRange
+    ? Boolean(targetVersion.resolvedVersion && (targetVersion.source === 'lockfile' || targetVersion.source === 'installed'))
+    : Boolean(targetVersion.resolvedVersion || targetVersion.declaredVersion || !change.affectedPackages?.length);
+  if (!versionEvidenceSufficient) recipeLimitations.push('DEPENDENCY_VERSION_EVIDENCE_INSUFFICIENT');
+  const usagePackage = change.affectedPackages?.find((name) => definition.packageIdentifiers.includes(name)) ?? packageName;
+  const toUsages = (scan: typeof beforeScan) => scan.usages.map((usage) => usageFindingToCompatibilityUsage(usage, usagePackage));
+  const evaluateAll = (scan: typeof beforeScan): Map<string, CompatibilityResult> => {
+    const byChange = new Map<string, CompatibilityResult>();
+    for (const reviewedChange of input.registry.byProvider.get(input.providerId) ?? []) {
+      const version = versionFor(scan, reviewedChange.changeId);
+      byChange.set(reviewedChange.changeId, evaluateRegisteredCompatibility({
+        providerId: input.providerId, packageName: usagePackage,
+        declaredVersion: version.declaredVersion, resolvedVersion: version.resolvedVersion,
+        versionSource: version.source,
+        versionConfidence: version.resolvedVersion ? 'exact' : version.declaredVersion ? 'declared-only' : 'unknown',
+        usages: toUsages(scan), completeEvidence: scan.coverage.complete,
+      }, input.registry, reviewedChange.changeId));
+    }
+    return byChange;
+  };
+  const beforeResults = evaluateAll(beforeScan);
+  const afterResults = evaluateAll(afterScan);
+  const beforeProof = beforeResults.get(input.changeId);
+  const afterProof = afterResults.get(input.changeId);
+  if (!beforeProof || !afterProof) throw new Error('COMPATIBILITY_PROOF_MISSING');
+  const newlyAffectedChanges = [...afterResults].filter(([id, result]) => result.status === 'AFFECTED' && beforeResults.get(id)?.status !== 'AFFECTED').map(([id]) => id).sort();
+  const compatibilityDiffs = [...afterResults].flatMap(([id, after]) => {
+    const before = beforeResults.get(id);
+    return before && before.status === 'NOT_AFFECTED' && after.status !== 'NOT_AFFECTED' ? [{ before, after }] : [];
+  });
+  const dependencyEvidence: VerificationSnapshotEvidence['dependencyEvidence'] = versionEvidenceSufficient ? 'SUFFICIENT' : 'INSUFFICIENT';
+  const limitations = [...new Set([...input.recipeLimitations, ...beforeScan.coverage.limitations, ...afterScan.coverage.limitations])].sort();
+  const unresolvedLimitations = [...new Set(recipeLimitations)].sort();
+  const completeness: VerificationSnapshotEvidence['completeness'] =
+    input.retrievalTruncated || input.inaccessibleFiles.length || missingRequired.length || unsupportedFiles.length || parserFailures.length || unresolvedLimitations.length
+      ? 'INCOMPLETE' : 'COMPLETE';
+  const snapshotEvidence = VerificationSnapshotEvidenceSchema.parse({
+    sourceSha: input.sourceSha, recipeId: input.recipeId, requiredScope,
+    discoveredFiles: [...input.discoveredFiles].sort(), retrievedFiles: [...input.files.keys()].sort(), analyzedFiles,
+    skippedFiles: [...new Set([...input.skippedFiles, ...unsupportedFiles])].sort(),
+    inaccessibleFiles: input.inaccessibleFiles, parserFailures, retrievalTruncated: input.retrievalTruncated,
+    dependencyEvidence,
+    dependencyVersions: beforeScan.dependencies.map((dependency) => ({
+      packageName: dependency.packageName,
+      manifest: dependency.manifest,
+      declaredVersion: dependency.declarations[0]?.range ?? null,
+      resolvedVersion: dependency.versionResolution?.version ?? dependency.installedVersion ?? dependency.lockedVersion ?? null,
+      versionSource: dependency.versionResolution?.source ?? (dependency.installedVersion ? 'installed' : dependency.lockedVersion ? 'lockfile' : 'unknown'),
+      lockfile: dependency.lockfile,
+    })),
+    limitations, unresolvedLimitations, completeness,
+  });
+  return { snapshotEvidence, beforeProof, afterProof, newlyAffectedChanges, compatibilityDiffs };
 }
 
 function inferSymbolColumn(source: string, lineNumber: number, symbol: string): number | undefined {

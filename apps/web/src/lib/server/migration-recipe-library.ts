@@ -65,3 +65,9 @@ export function loadVerifiedMigrationRecipeLibrary(repositoryRoot: string): Migr
 export function getVerifiedMigrationRecipe(repositoryRoot: string, providerId: string, changeId: string, changeDigest: string): MigrationRecipe | undefined {
   return resolveMigrationRecipe(loadVerifiedMigrationRecipeLibrary(repositoryRoot), providerId, changeId, changeDigest);
 }
+
+/** Resolve the locally verified recipe; the caller must bind its digest to the issued patch context. */
+export function getVerifiedMigrationRecipeForChange(repositoryRoot: string, providerId: string, changeId: string): MigrationRecipe | undefined {
+  const library = loadVerifiedMigrationRecipeLibrary(repositoryRoot);
+  return library.recipes[`migration/${providerId}/${changeId}/v1`];
+}

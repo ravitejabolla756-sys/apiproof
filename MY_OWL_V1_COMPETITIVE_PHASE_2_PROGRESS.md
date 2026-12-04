@@ -37,7 +37,18 @@
 - ESLint: **PASS** (`pnpm lint`, zero warnings, exit 0).
 - Dependencies were installed offline from the existing lockfile/store in this isolated worktree.
 
-The complete single-worker regression run was attempted with `pnpm test -- --maxWorkers=1` but could not execute its database-backed suites in this environment. The first representative failure was `MISSING_LOCAL_SEED_PASSWORD: APIPROOF_LOCAL_SEED_PASSWORD must be configured when default SQLite seeding is enabled`; the cleanup path then reported `EBUSY` for the test SQLite file. No source-specific Phase 2 assertion failure was reached. The local seed password was not invented or stored.
+### Snapshot completeness and red/green integration
+
+- Added snapshot provenance for exact commit and recipe identity; discovered, required, retrieved, analyzed, skipped, and inaccessible paths; parser failures; truncation; dependency versions; limitations; and unresolved limitations.
+- Added `COMPLETE`, `INCOMPLETE`, and `FAILED` completeness states with schema checks that enforce discovered → retrieved → analyzed membership for required files.
+- The live verifier now loads a digest-bound reviewed recipe, analyzes the exact baseline and patched maps, derives before/after compatibility proofs from the reviewed registry, detects new affected changes, and requires red/green proof plus successful build/typecheck/test gates before it can persist `verified`.
+- GitHub tree retrieval now carries the API `truncated` bit. Missing tree metadata fails closed. Existing file-count/byte bounds remain in force.
+- Because the current TS/JS analyzer documents unresolved dynamic/module/whole-program analysis limits, the integrated pipeline marks those snapshots `INCOMPLETE`; no successful migration is claimed.
+- Added regression cases for complete success-contract evidence, missing relevant files, affected files outside the retrieved scope, parser failures, truncated/resource-limited snapshots, SHA mismatch, remaining incompatibility, newly introduced incompatibility, and safely excluded documentation.
+- Focused validation after the recipe and proof-bundle binding refinements: **6 files, 50 tests passed** (`verification-v2`, `migration-verification-boundary`, `migration-proof`, `migration-recipe-library`, `provider-rule-scope`, and `github-live`). Workspace TypeScript: **PASS**. Targeted ESLint: **PASS**. `git diff --check`: **PASS**.
+- Full sequential regression run after the final changes: all test files reached completion, but Vitest remained alive after printing file-level results and had to be interrupted; it emitted no aggregate totals. The captured output showed **36 failed tests across 9 suites**: `proposal-recovery` (10), `slack-outcomes` (15), `phase3-github-onboarding` (1), `phase1-production-integrity` (1), `proposal-baseline` (5), `web-backend` (1), `phase9a-first-run-ux` (1), `verification-workspace` (1), and `full-provider-pipeline.integration` (1). Proposal-related failures primarily use fixtures without verified recipes; the new fail-closed recipe boundary rejects them before remote writes. The remaining failures need fixture updates or independent diagnosis; no production guard was weakened. The ephemeral test credential prerequisite worked, and neither `MISSING_LOCAL_SEED_PASSWORD` nor SQLite `EBUSY` appeared. Since the runner did not emit a summary, aggregate pass/skip/todo counts are **not claimed**.
+
+The full regression suite executed after the test-only seed prerequisite was resolved with an ephemeral process-local random value. Its failures expose stale proposal fixtures that do not supply verified recipes; production remains fail-closed. No remote actions were performed.
 
 ## Not claimed
 

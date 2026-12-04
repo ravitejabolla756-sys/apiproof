@@ -37,6 +37,20 @@ describe('Live GitHub Observe-Only Wiring & Safety', () => {
     expect(() => assertLiveConfig(config)).toThrow('LIVE_GITHUB_OBSERVE_NOT_EXECUTED');
   });
 
+  it('fails closed when the recursive Git tree omits or reports truncation metadata', async () => {
+    let treeBody: Record<string, unknown> = { tree: [{ type: 'blob', path: 'src/index.ts' }] };
+    const tokens: InstallationTokenProvider = { getToken: async () => 'test-token' };
+    const transport: GitHubReadTransport = { request: async (url) => url.includes('/git/trees/')
+      ? { status: 200, body: treeBody }
+      : { status: 200, body: { id: 99999, name: 'test-repo', full_name: 'test-owner/test-repo', default_branch: 'main', owner: { login: 'test-owner' } } } };
+    const provider = new GitHubAppSourceControlProvider(validConfig, tokens, transport);
+    await expect(provider.readTreeWithMetadata('a'.repeat(40)).then((tree) => tree.truncated)).resolves.toBe(true);
+    treeBody = { tree: [{ type: 'blob', path: 'src/index.ts' }], truncated: false };
+    await expect(provider.readTreeWithMetadata('a'.repeat(40)).then((tree) => tree.truncated)).resolves.toBe(false);
+    treeBody = { tree: [{ type: 'blob', path: 'src/index.ts' }], truncated: true };
+    await expect(provider.readTreeWithMetadata('a'.repeat(40)).then((tree) => tree.truncated)).resolves.toBe(true);
+  });
+
   it('B. fails closed when required configuration is missing', () => {
     const incomplete = { ...validConfig, appId: '' };
     expect(() => assertLiveConfig(incomplete)).toThrow('GITHUB_CONFIG_MISSING_APPID');
