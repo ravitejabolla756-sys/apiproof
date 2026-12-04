@@ -2,9 +2,13 @@
 
 ## Current state
 
-Local branch `codex/v1-competitive-phase-1` contains the Phase 1 additive provider/calendar/coverage and advisory policy work. It has not been pushed. The release candidate and production configuration were not touched.
+Local branch `codex/v1-competitive-phase-1` contains the Phase 1 additive provider/calendar/coverage, exact-SHA advisory, risk/suppression persistence and calendar-date model work. It has not been pushed. The release candidate and production configuration were not touched.
 
 Starting commit: `b7af00be1912ba6a5d38ba569e4e9cc2567a8e80`.
+
+Verified local closure checkpoint: `8fb1d957`.
+
+Closure evidence: latest single-worker Vitest **211 files passed, 3 skipped; 1,631 passed, 16 skipped, 19 TODO**; combined targeted Phase 1/persistence/exact-SHA/migration/static suites passed; `pnpm typecheck` and `pnpm lint` passed. No push, hosted CI, database connection, deployment, live GitHub read/write or provider activation occurred.
 
 ## Files added or changed
 
@@ -37,3 +41,7 @@ Starting commit: `b7af00be1912ba6a5d38ba569e4e9cc2567a8e80`.
 ## Release decision
 
 Production remains **NO-GO**. Phase 1 local evidence does not authorize publication, staging deployment, production migration, paid billing, live GitHub writes or provider activation. PostgreSQL acceptance remains `BLOCKED_EXTERNAL`.
+
+## Phase 2 entry boundary
+
+Phase 2 may begin locally from this closure checkpoint for COMP-09–COMP-16. It must preserve the feature gates and write-free boundaries. Any live GitHub diff/head acquisition, Draft PR generation, database migration execution, AI processing of customer code, deployment, hosted CI publication or production operation requires separate approval and evidence.
