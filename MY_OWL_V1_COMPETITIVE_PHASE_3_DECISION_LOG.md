@@ -1,0 +1,15 @@
+# MY OWL V1 — Competitive Phase 3 Decision Log
+
+## D1 — Keep OpenAPI comparison exact-source and fail closed
+
+Compare only documents for the same repository and spec path, with an exact commit SHA recorded for each side. Accept OpenAPI 3.0/3.1 JSON or YAML within a 2 MiB bound, resolve local references only, and return incomplete evidence for external/cyclic/unresolved references, unsupported schema constructs, spec-version differences, and resource limits.
+
+Reason: external resolution would introduce network and mutable-source behavior, while partial interpretation of OpenAPI schema semantics could miss breaking changes. `COMPLETE` therefore means the supported bounded subset was fully compared; `UNKNOWN` findings remain visible and require review.
+
+## D2 — Require exact-commit blob evidence and fail closed on unmodeled shapes
+
+Every contract source supplies both the Git blob hash computed from its bytes and the blob hash returned by an authoritative path lookup using the exact commit SHA. The comparator requires these hashes to match. Repository adapters remain responsible for making the authoritative lookup; the pure comparator does not claim to authenticate provider responses. Parameter serialization changes are emitted as `UNKNOWN`, while malformed operation/parameter/response shapes, reference siblings, unsupported schema semantics, and reached depth/node budgets make the comparison `INCOMPLETE`.
+
+Reason: a valid commit-shaped string plus matching content hash alone does not prove that content existed at the claimed path/revision. Unmodeled or malformed input must not receive a complete compatibility result.
+
+The public analyzer API exposes only the provider-backed comparison function. It requests each revision via `readFileWithMetadata(path, commitSha)`, checks the returned repository identity and path, and passes the provider's blob SHA with returned bytes into the comparator. The GitHub implementation uses the Contents API `ref` parameter with the requested commit SHA and requires returned path, blob SHA, encoding and content metadata. Legacy `readFile` behavior remains intact for existing scan flows.

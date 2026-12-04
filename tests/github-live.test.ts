@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -49,6 +50,23 @@ describe('Live GitHub Observe-Only Wiring & Safety', () => {
     await expect(provider.readTreeWithMetadata('a'.repeat(40)).then((tree) => tree.truncated)).resolves.toBe(false);
     treeBody = { tree: [{ type: 'blob', path: 'src/index.ts' }], truncated: true };
     await expect(provider.readTreeWithMetadata('a'.repeat(40)).then((tree) => tree.truncated)).resolves.toBe(true);
+  });
+
+  it('returns path and blob identity for a contents lookup pinned to the requested commit', async () => {
+    const requestedSha = 'a'.repeat(40);
+    const content = 'openapi: 3.1.0\n';
+    const blobSha = createHash('sha1').update(`blob ${Buffer.byteLength(content)}\0`, 'utf8').update(content).digest('hex');
+    const requests: string[] = [];
+    const tokens: InstallationTokenProvider = { getToken: async () => 'test-token' };
+    const transport: GitHubReadTransport = { request: async (url) => {
+      requests.push(url);
+      if (url.includes('/contents/')) return { status: 200, body: { path: 'openapi.yaml', sha: blobSha, encoding: 'base64', content: Buffer.from(content).toString('base64') } };
+      return { status: 200, body: { id: 99999, name: 'test-repo', full_name: 'test-owner/test-repo', default_branch: 'main', owner: { login: 'test-owner' } } };
+    } };
+    const provider = new GitHubAppSourceControlProvider(validConfig, tokens, transport);
+    const file = await provider.readFileWithMetadata('openapi.yaml', requestedSha);
+    expect(requests).toContain(`/repos/test-owner/test-repo/contents/openapi.yaml?ref=${requestedSha}`);
+    expect(file).toEqual({ path: 'openapi.yaml', blobSha, content });
   });
 
   it('B. fails closed when required configuration is missing', () => {

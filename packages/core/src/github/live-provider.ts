@@ -356,7 +356,7 @@ export class FetchGitHubReadTransport implements GitHubReadTransport {
   }
 }
 
-export class GitHubAppSourceControlProvider implements Pick<SourceControlProvider, 'getRepository' | 'getDefaultBranch' | 'readTree' | 'readTreeWithMetadata' | 'readFile' | 'operationAllowed' | 'hasActiveProposal'> {
+export class GitHubAppSourceControlProvider implements Pick<SourceControlProvider, 'getRepository' | 'getDefaultBranch' | 'readTree' | 'readTreeWithMetadata' | 'readFile' | 'readFileWithMetadata' | 'operationAllowed' | 'hasActiveProposal'> {
   constructor(
     private readonly config: GitHubAppConfig,
     private readonly tokens: InstallationTokenProvider,
@@ -433,13 +433,26 @@ export class GitHubAppSourceControlProvider implements Pick<SourceControlProvide
 
   async readFile(filePath: string, sha: string): Promise<string> {
     const repository = await this.getRepository();
-    const result = await this.read(`/repos/${encodeURIComponent(repository.owner)}/${encodeURIComponent(repository.repository)}/contents/${filePath}?ref=${encodeURIComponent(sha)}`);
+    const encodedPath = filePath.split('/').map(encodeURIComponent).join('/');
+    const result = await this.read(`/repos/${encodeURIComponent(repository.owner)}/${encodeURIComponent(repository.repository)}/contents/${encodedPath}?ref=${encodeURIComponent(sha)}`);
+    if (result.status !== 200 || typeof result.body !== 'object' || result.body === null) throw new Error('GITHUB_FILE_NOT_FOUND');
+    const body = result.body as Record<string, unknown>;
+    return Buffer.from(String(body.content ?? ''), 'base64').toString('utf8');
+  }
+
+  async readFileWithMetadata(filePath: string, sha: string): Promise<{ path: string; blobSha: string; content: string }> {
+    const repository = await this.getRepository();
+    const encodedPath = filePath.split('/').map(encodeURIComponent).join('/');
+    const result = await this.read(`/repos/${encodeURIComponent(repository.owner)}/${encodeURIComponent(repository.repository)}/contents/${encodedPath}?ref=${encodeURIComponent(sha)}`);
     if (result.status !== 200 || typeof result.body !== 'object' || result.body === null) {
       throw new Error('GITHUB_FILE_NOT_FOUND');
     }
     const body = result.body as Record<string, unknown>;
+    if (body.encoding !== 'base64' || typeof body.content !== 'string' || typeof body.sha !== 'string' || typeof body.path !== 'string') {
+      throw new Error('GITHUB_FILE_METADATA_UNAVAILABLE');
+    }
     const content = String(body.content ?? '');
-    return Buffer.from(content, 'base64').toString('utf8');
+    return { path: body.path, blobSha: body.sha, content: Buffer.from(content, 'base64').toString('utf8') };
   }
 
   async getBranchRef(branchName: string): Promise<{ ref: string; sha: string } | null> {
