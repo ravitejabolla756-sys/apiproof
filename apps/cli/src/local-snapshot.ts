@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { open, readdir, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { AnalysisError, EXCLUDED_DIRECTORIES } from '@apiproof/shared';
+import { AnalysisError, EXCLUDED_DIRECTORIES, REPOSITORY_COMPATIBILITY_POLICY_PATH, RepositoryCompatibilityPolicySchema, type RepositoryCompatibilityPolicy } from '@apiproof/shared';
 
 const execFileAsync = promisify(execFile);
 const BOUNDS = { entries: 50_000, files: 5_000, depth: 64, fileBytes: 1_048_576, totalBytes: 33_554_432 } as const;
@@ -17,6 +17,7 @@ export interface LocalRepositorySnapshot {
   safeExcludedFiles: string[];
   limitations: string[];
   complete: boolean;
+  policy?: RepositoryCompatibilityPolicy;
 }
 
 /** Reads a bounded text snapshot without following symlinks or executing project code. */
@@ -46,6 +47,35 @@ export async function loadLocalRepositorySnapshot(repositoryPath: string): Promi
   const limitations = new Set<string>();
   let entriesSeen = 0;
   let totalBytes = 0;
+  let policy: RepositoryCompatibilityPolicy | undefined;
+  const readRepositoryPolicy = async (directory: string): Promise<void> => {
+    let entries;
+    try { entries = await readdir(directory, { withFileTypes: true }); }
+    catch { limitations.add('REPOSITORY_POLICY_UNREADABLE'); return; }
+    for (const entry of entries) {
+      if (entry.name !== 'compatibility-policy.json' || !entry.isFile()) {
+        limitations.add(`HIDDEN_PATH_NOT_ANALYZED:.apiproof/${entry.name}`);
+        continue;
+      }
+      const policyPath = path.join(directory, entry.name);
+      const relative = REPOSITORY_COMPATIBILITY_POLICY_PATH;
+      discoveredFiles.push(relative);
+      try {
+        const committed = await execFileAsync('git', ['-C', root, 'ls-tree', '--name-only', 'HEAD', '--', relative], { windowsHide: true });
+        if (committed.stdout.trim() !== relative) throw new Error('uncommitted policy');
+        const handle = await open(policyPath, 'r');
+        try {
+          const stat = await handle.stat();
+          if (!stat.isFile() || stat.size > 16_384) throw new Error('policy size');
+          const bytes = Buffer.alloc(16_385);
+          const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
+          if (bytesRead > 16_384) throw new Error('policy size');
+          policy = RepositoryCompatibilityPolicySchema.parse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, bytesRead))));
+          safeExcludedFiles.push(relative);
+        } finally { await handle.close(); }
+      } catch { limitations.add('REPOSITORY_POLICY_INVALID_OR_UNCOMMITTED'); }
+    }
+  };
   const walk = async (directory: string, depth: number): Promise<void> => {
     if (depth > BOUNDS.depth) { limitations.add('DIRECTORY_DEPTH_LIMIT'); return; }
     let entries;
@@ -58,6 +88,7 @@ export async function loadLocalRepositorySnapshot(repositoryPath: string): Promi
       const relative = path.relative(root, absolute).split(path.sep).join('/');
       if (entry.name === '.git' || entry.name === 'node_modules') { safeExcludedFiles.push(relative); continue; }
       if (EXCLUDED_DIRECTORIES.has(entry.name)) { limitations.add(`EXCLUDED_DIRECTORY_NOT_PROVEN_SAFE:${relative}`); continue; }
+      if (relative === '.apiproof' && entry.isDirectory()) { await readRepositoryPolicy(absolute); continue; }
       if (entry.name.startsWith('.')) { limitations.add(`HIDDEN_PATH_NOT_ANALYZED:${relative}`); continue; }
       if (entry.isSymbolicLink()) { discoveredFiles.push(relative); limitations.add(`SYMLINK_NOT_FOLLOWED:${relative}`); continue; }
       if (entry.isDirectory()) { await walk(absolute, depth + 1); continue; }
@@ -99,5 +130,5 @@ export async function loadLocalRepositorySnapshot(repositoryPath: string): Promi
     }
   };
   await walk(root, 0);
-  return { root, commitSha, files, discoveredFiles: discoveredFiles.sort(), safeExcludedFiles: safeExcludedFiles.sort(), limitations: [...limitations].sort(), complete: limitations.size === 0 };
+  return { root, commitSha, files, discoveredFiles: discoveredFiles.sort(), safeExcludedFiles: safeExcludedFiles.sort(), limitations: [...limitations].sort(), complete: limitations.size === 0, ...(policy ? { policy } : {}) };
 }

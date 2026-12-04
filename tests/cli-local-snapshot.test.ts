@@ -83,4 +83,32 @@ describe('CLI local repository snapshots', () => {
       await rm(marker, { force: true });
     }
   }, 30_000);
+
+  it('loads a tracked repository policy, excludes it from source parsing, and evaluates required providers', async () => {
+    const repositoryPath = await repository();
+    await writeFile(path.join(repositoryPath, 'package.json'), '{"name":"fixture","dependencies":{"stripe":"^12.0.0"}}\n');
+    await mkdir(path.join(repositoryPath, '.apiproof'), { recursive: true });
+    await writeFile(path.join(repositoryPath, '.apiproof', 'compatibility-policy.json'), JSON.stringify({ schemaVersion: 1, requiredProviders: ['stripe'], blockOnSeverity: ['high', 'critical'] }));
+    await execFile('git', ['-C', repositoryPath, 'add', '.'], { windowsHide: true });
+    await execFile('git', ['-C', repositoryPath, 'commit', '-m', 'repository policy'], { windowsHide: true });
+
+    const snapshot = await loadLocalRepositorySnapshot(repositoryPath);
+    const result = await scanLocalCompatibility(repositoryPath);
+    expect(snapshot.complete).toBe(true);
+    expect(snapshot.safeExcludedFiles).toContain('.apiproof/compatibility-policy.json');
+    expect(snapshot.files.has('.apiproof/compatibility-policy.json')).toBe(false);
+    expect(result.analysis.policyEvaluation).toMatchObject({ status: 'PASS', missingProviders: [], blockingReasons: [] });
+  }, 30_000);
+
+  it('marks malformed tracked policies incomplete instead of silently ignoring them', async () => {
+    const repositoryPath = await repository();
+    await mkdir(path.join(repositoryPath, '.apiproof'), { recursive: true });
+    await writeFile(path.join(repositoryPath, '.apiproof', 'compatibility-policy.json'), '{"schemaVersion":1,"unexpected":true}');
+    await execFile('git', ['-C', repositoryPath, 'add', '.'], { windowsHide: true });
+    await execFile('git', ['-C', repositoryPath, 'commit', '-m', 'invalid repository policy'], { windowsHide: true });
+    const snapshot = await loadLocalRepositorySnapshot(repositoryPath);
+    expect(snapshot.complete).toBe(false);
+    expect(snapshot.limitations).toContain('REPOSITORY_POLICY_INVALID_OR_UNCOMMITTED');
+    expect(snapshot.policy).toBeUndefined();
+  });
 });

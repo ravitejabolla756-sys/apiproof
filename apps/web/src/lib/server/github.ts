@@ -333,10 +333,11 @@ export async function fetchRemoteRepositoryFiles(
   const filesMap = new Map<string, string>();
   let totalBytes = 0;
   const sourceFile = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|py|pyi|go|java|kt|kts|cs)$/i;
+  const repositoryPolicy = (filePath: string) => filePath === '.apiproof/compatibility-policy.json';
   const manifestFile = /(^|\/)(?:package\.json|pnpm-lock\.yaml|package-lock\.json|yarn\.lock|pnpm-workspace\.yaml|go\.mod|go\.sum|pyproject\.toml|requirements(?:-[^/]+)?\.txt|poetry\.lock|uv\.lock|pom\.xml|build\.gradle(?:\.kts)?|settings\.gradle(?:\.kts)?|cargo\.toml|pipfile|setup\.py|setup\.cfg|[^/]+\.csproj|[^/]+\.sln)$/i;
   const filesToFetch = tree.filter((file) =>
-    (sourceFile.test(file) || manifestFile.test(file)) &&
-    !file.split('/').some((p) => EXCLUDED_DIRECTORIES.has(p) || p.startsWith('.'))
+    (sourceFile.test(file) || manifestFile.test(file) || repositoryPolicy(file)) &&
+    !file.split('/').some((p) => EXCLUDED_DIRECTORIES.has(p) || (p.startsWith('.') && !repositoryPolicy(file)))
   );
 
   if (filesToFetch.length > MAX_FILES) {

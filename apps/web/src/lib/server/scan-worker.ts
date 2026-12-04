@@ -19,6 +19,7 @@ import { enqueueNewFindingNotifications } from './slack-notifications.js';
 import { getWorkspaceGitHubInstallation } from './workspace-service.js';
 import { fetchRemoteRepositoryFiles, createWorkspaceGitHubSourceControlProvider } from './github.js';
 import { TypeScriptRepositoryAnalyzer, RepositorySnapshot, discoverProviders, runProductizationScan } from '@apiproof/analyzers';
+import { takeRepositoryCompatibilityPolicy } from '@apiproof/shared';
 import { StripeProvider, TwilioProvider, DISCOVERY_PROVIDER_REGISTRY } from '@apiproof/providers';
 import type { ApiProvider } from '@apiproof/core';
 import type { NormalizedUsageIR, ScanResult } from '@apiproof/shared';
@@ -321,10 +322,12 @@ async function executeJob(job: PendingScanRequest): Promise<ScanWorkerJobResult>
     let filesMap = new Map<string, string>();
     let headSha = job.commit_sha;
     let snapshotComplete = false;
+    let repositoryPolicy: ReturnType<typeof takeRepositoryCompatibilityPolicy> = undefined;
 
     try {
       const remoteData = await fetchRemoteRepositoryFiles(provider, job.commit_sha);
       filesMap = remoteData.files;
+      repositoryPolicy = takeRepositoryCompatibilityPolicy(filesMap);
       headSha = remoteData.headSha;
       snapshotComplete = remoteData.snapshotComplete === true;
       if (headSha !== job.commit_sha) {
@@ -350,7 +353,7 @@ async function executeJob(job: PendingScanRequest): Promise<ScanWorkerJobResult>
     const productizationEnabled = providerIntelligenceV1Enabled();
     const activeProductionRegistry = productizationEnabled ? await loadActiveProductionRegistry(repo.workspace_id) : undefined;
     const productization = productizationEnabled
-      ? await runProductizationScan({ repositoryId: repo.id, workspaceId: repo.workspace_id, baselineSha: headSha, scanId, files: filesMap, snapshotComplete, ...(activeProductionRegistry ? { registry: activeProductionRegistry } : {}) })
+      ? await runProductizationScan({ repositoryId: repo.id, workspaceId: repo.workspace_id, baselineSha: headSha, scanId, files: filesMap, snapshotComplete, ...(repositoryPolicy ? { policy: repositoryPolicy } : {}), ...(activeProductionRegistry ? { registry: activeProductionRegistry } : {}) })
       : null;
     const analyzer = new TypeScriptRepositoryAnalyzer();
     const providersToAnalyze: Array<{ id: 'stripe' | 'twilio'; provider: ApiProvider }> = [];

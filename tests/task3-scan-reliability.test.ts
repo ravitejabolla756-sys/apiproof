@@ -29,6 +29,19 @@ describe('Task 3 — fail-closed GitHub scan snapshots', () => {
     expect(result.snapshotComplete).toBe(true);
   });
 
+  it('retrieves only the exact repository policy path from hidden paths', async () => {
+    const policyPath = '.apiproof/compatibility-policy.json';
+    const source = provider([policyPath, '.github/workflows/ci.yml', 'src/index.ts'], {
+      [policyPath]: '{"schemaVersion":1}',
+      '.github/workflows/ci.yml': 'name: CI',
+      'src/index.ts': 'export const value = 1;\n',
+    });
+    const result = await fetchRemoteRepositoryFiles(source, 'baseline-sha');
+    expect(result.files.has(policyPath)).toBe(true);
+    expect(result.files.has('.github/workflows/ci.yml')).toBe(false);
+    expect(result.files.has('src/index.ts')).toBe(true);
+  });
+
   it('retrieves supported language sources and reports truncated GitHub trees as incomplete', async () => {
     const tree = ['go.mod', 'cmd/main.go', 'pyproject.toml', 'src/main.py', 'pom.xml', 'src/Main.java', 'Demo.csproj', 'src/Main.cs'];
     const source = provider(tree, Object.fromEntries(tree.map((file) => [file, 'fixture'])), 'baseline-sha', true);

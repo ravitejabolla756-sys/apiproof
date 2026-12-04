@@ -4,6 +4,7 @@ import { DISCOVERY_PROVIDER_REGISTRY, PRODUCTION_COMPATIBILITY_REGISTRY } from '
 import type { ProductionChangeRegistry, ProviderDefinition } from '@apiproof/providers';
 import type { ProviderDescriptor } from '@apiproof/core';
 import { literalHash } from '@apiproof/shared';
+import { evaluateRepositoryCompatibilityPolicy, type RepositoryCompatibilityPolicy, type RepositoryPolicyEvaluation } from '@apiproof/shared';
 import { buildReviewedRuleCoverage } from '@apiproof/providers';
 import { TypeScriptRepositoryAnalyzer } from './typescript/index.js';
 import { discoverProviders, type ProviderDiscoveryResult } from './typescript/provider-discovery.js';
@@ -31,6 +32,8 @@ export interface ProductizationScanResult {
   discoveries: ProviderDiscoveryResult[];
   usageIR: NormalizedUsageIR[];
   compatibilityResults: ReturnType<typeof evaluateRegisteredNormalizedCompatibility>;
+  analysisComplete: boolean;
+  policyEvaluation?: RepositoryPolicyEvaluation;
   proofs: CompatibilityProof[];
   coverage: ReturnType<typeof buildReviewedRuleCoverage>;
   timingsMs: { discovery: number; analysis: number; compatibility: number; proof: number; total: number };
@@ -109,6 +112,7 @@ export async function runProductizationScan(input: {
   /** True only when the caller has exact tree and file-retrieval completeness evidence. */
   snapshotComplete?: boolean;
   registry?: ProductionChangeRegistry;
+  policy?: RepositoryCompatibilityPolicy;
 }): Promise<ProductizationScanResult> {
   const started = Date.now();
   const files = input.files instanceof Map ? input.files : new Map(Object.entries(input.files));
@@ -193,6 +197,12 @@ export async function runProductizationScan(input: {
     usageIR: usageIR.filter((usage) => usage.providerId === providerId),
     completeEvidence,
   }, registry));
+  const policyEvaluation = input.policy ? evaluateRepositoryCompatibilityPolicy({
+    policy: input.policy,
+    analysisComplete: completeEvidence,
+    discoveredProviderIds: [...new Set([...discoveries.map((item) => item.providerId), ...allProviderIds])],
+    results: compatibilityResults,
+  }) : undefined;
   const compatibilityMs = Date.now() - compatibilityStarted;
   const proofStarted = Date.now();
   const baselineSha = input.baselineSha ?? snapshot.digest();
@@ -220,6 +230,8 @@ export async function runProductizationScan(input: {
     discoveries,
     usageIR,
     compatibilityResults,
+    analysisComplete: completeEvidence,
+    ...(policyEvaluation ? { policyEvaluation } : {}),
     proofs,
     coverage: buildReviewedRuleCoverage(registry),
     timingsMs: { discovery: discoveryMs, analysis: analysisMs, compatibility: compatibilityMs, proof: proofMs, total: Date.now() - started },

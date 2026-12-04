@@ -10,6 +10,7 @@ export async function scanLocalCompatibility(repositoryPath: string, scanIdPrefi
     scanId: `${scanIdPrefix}-${snapshot.commitSha}`,
     files: snapshot.files,
     snapshotComplete: snapshot.complete,
+    ...(snapshot.policy ? { policy: snapshot.policy } : {}),
   });
   return {
     status: snapshot.complete ? 'COMPATIBILITY_SCAN_COMPLETED' as const : 'COMPATIBILITY_SCAN_INCOMPLETE' as const,
@@ -21,6 +22,7 @@ export async function scanLocalCompatibility(repositoryPath: string, scanIdPrefi
       analyzedInputFiles: snapshot.files.size,
       safeExcludedPaths: snapshot.safeExcludedFiles.length,
       limitations: snapshot.limitations,
+      ...(snapshot.policy ? { policyConfigured: true as const } : {}),
     },
     analysis,
   };

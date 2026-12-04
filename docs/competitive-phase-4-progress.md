@@ -47,9 +47,17 @@
 
 ## Remaining Phase 4 tasks
 
-- COMP-30 repository compatibility policies.
 - COMP-31 JSON, Markdown, SARIF and CSV exports.
 - COMP-32 shared compatibility engine integration across developer interfaces.
+
+### COMP-30 — Repository compatibility policies
+
+- Added strict version 1 policy contract at `.apiproof/compatibility-policy.json`, with required providers and blocking severity thresholds.
+- The shared scan engine evaluates policy without filtering results. Incomplete analysis, missing required providers, configured affected findings, unclassified affected findings, and `NEEDS_REVIEW` results fail the policy.
+- Local CLI scans bind the policy file to the clean Git commit, enforce a 16 KiB limit, and mark invalid, uncommitted or otherwise unclassified hidden configuration incomplete. The GitHub reader fetches only the exact policy path; other hidden paths remain excluded.
+- Added policy format and behavior documentation. No database migration, external call, repository write, or tenant-policy change was introduced.
+- Validation: policy contract, local snapshot/CLI and remote retrieval suites passed **18/18**; shared, analyzer, CLI and web TypeScript checks passed.
+- VS Code and MCP display/policy exit behavior still needs integrated validation under COMP-32; the worker returns the shared scan result unchanged.
 
 No push, deployment, production database access, migration, live GitHub write, external AI processing, marketplace publication, or billing activation has occurred.
 

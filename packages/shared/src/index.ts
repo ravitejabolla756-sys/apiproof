@@ -18,6 +18,7 @@ export * from './github-check-v2.js';
 export * from './incremental-graph-v2.js';
 export * from './compatibility-proof.js';
 export * from './compatibility-intelligence-api.js';
+export * from './repository-policy.js';
 export * from './candidate-compatibility-preview.js';
 export * from './sanitized-ai.js';
 export * from './migration-recipes.js';

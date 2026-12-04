@@ -82,12 +82,13 @@ async function main(): Promise<void> {
       else {
         const findings = analysis.compatibilityResults.filter((item) => item.status === 'AFFECTED');
         const lines = [`MY OWL Compatibility Scan — ${result.status}`, `Commit: ${source.commitSha}`, `Languages: ${analysis.languages.map((item) => `${item.language} (${item.evidence.length} evidence paths)`).join(', ') || 'none detected'}`, `Findings: ${findings.length}; reviewed changes considered: ${analysis.metrics.reviewedChangesConsidered}`, `Snapshot: ${source.analyzedInputFiles} text files retrieved of ${source.discoveredFiles} discovered; ${source.safeExcludedPaths} safe exclusions`];
+        if (analysis.policyEvaluation) lines.push(`Repository policy: ${analysis.policyEvaluation.status}; blocking findings: ${analysis.policyEvaluation.blockingFindings}; review required: ${analysis.policyEvaluation.reviewRequired}; missing providers: ${analysis.policyEvaluation.missingProviders.join(', ') || 'none'}`);
         for (const finding of findings) lines.push(`  ${finding.providerId} ${finding.changeId}: ${finding.status}`);
         for (const limitation of source.limitations) lines.push(`Warning: ${limitation}`);
         lines.push('Offline static analysis only. No repository code was executed or transmitted. Findings require human review.');
         process.stdout.write(`${lines.join('\n')}\n`);
       }
-      if (!source.complete) process.exitCode = 1;
+      if (!source.complete || !analysis.analysisComplete || analysis.policyEvaluation?.status === 'FAIL') process.exitCode = 1;
       return;
     }
     const providerName = parsed.values.provider ?? 'stripe';

@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { TypeScriptRepositoryAnalyzer, RepositorySnapshot, discoverProviders, runProductizationScan } from '@apiproof/analyzers';
+import { takeRepositoryCompatibilityPolicy } from '@apiproof/shared';
 import { StripeProvider, TwilioProvider, DISCOVERY_PROVIDER_REGISTRY } from '@apiproof/providers';
 import {
   type ApiProvider,
@@ -119,6 +120,7 @@ export async function runRepositoryScan(
     let filesMap = new Map<string, string>();
     let headSha = '';
     let snapshotComplete = false;
+    let repositoryPolicy: ReturnType<typeof takeRepositoryCompatibilityPolicy> = undefined;
 
     // 3. Fetch source files from the workspace-owned GitHub installation.
     // Synthetic/local fixture material is available only to automated tests.
@@ -142,6 +144,7 @@ export async function runRepositoryScan(
       // Strictly fetch from remote GitHub — NEVER fall back to local fixture
       const remoteData = await fetchRemoteRepositoryFiles(githubProvider);
       filesMap = remoteData.files;
+      repositoryPolicy = takeRepositoryCompatibilityPolicy(filesMap);
       headSha = remoteData.headSha;
       snapshotComplete = remoteData.snapshotComplete === true;
 
@@ -179,6 +182,7 @@ export async function runRepositoryScan(
           files: filesMap,
           workspaceId: repo.workspace_id,
           snapshotComplete,
+          ...(repositoryPolicy ? { policy: repositoryPolicy } : {}),
           ...(activeProductionRegistry ? { registry: activeProductionRegistry } : {}),
         })
       : null;
