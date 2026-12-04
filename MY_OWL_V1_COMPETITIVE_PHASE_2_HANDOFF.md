@@ -13,6 +13,8 @@ The migration engine now has a versioned, digest-bound recipe boundary and a sin
 3. **Real sandbox evidence:** Docker execution, pinned image identity, dependency provisioning, and cleanup have not been run in this environment.
 4. **External journey evidence:** live GitHub installation, scan, webhook, and Draft PR remain intentionally unexecuted.
 
+The broad regression suite also requires an operator-supplied `APIPROOF_LOCAL_SEED_PASSWORD` and clean test-database lifecycle. That secret was not available and was not created or recorded; this is a local test-environment prerequisite, not evidence of a product regression.
+
 ## Next safe work
 
 - Build the analyzer-to-red/green evidence handoff using synthetic fixtures first, with no live GitHub or AI.

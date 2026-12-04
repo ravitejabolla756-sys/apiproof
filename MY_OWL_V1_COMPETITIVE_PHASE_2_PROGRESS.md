@@ -37,6 +37,8 @@
 - ESLint: **PASS** (`pnpm lint`, zero warnings, exit 0).
 - Dependencies were installed offline from the existing lockfile/store in this isolated worktree.
 
+The complete single-worker regression run was attempted with `pnpm test -- --maxWorkers=1` but could not execute its database-backed suites in this environment. The first representative failure was `MISSING_LOCAL_SEED_PASSWORD: APIPROOF_LOCAL_SEED_PASSWORD must be configured when default SQLite seeding is enabled`; the cleanup path then reported `EBUSY` for the test SQLite file. No source-specific Phase 2 assertion failure was reached. The local seed password was not invented or stored.
+
 ## Not claimed
 
 - No Docker sandbox execution was performed.
