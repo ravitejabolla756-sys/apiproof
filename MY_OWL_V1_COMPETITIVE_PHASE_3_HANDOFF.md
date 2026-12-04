@@ -6,9 +6,9 @@ The isolated `codex/v1-competitive-phase-3` worktree is based on Phase 2 checkpo
 
 ## Immediate next steps
 
-1. COMP-17 (`0e606c644181d9571880d8b56809278f0e8ae9b8`) and COMP-18 (`66a912d2`) are committed locally.
-2. COMP-19 adds the bounded graph to the versioned `ApiProof.impact()` response; 34 focused tests pass. The independent reviewer confirmed the input bounds, reference integrity and edge semantics. Run final validation and commit locally.
-3. COMP-20 is in progress, fixing source-file invalidation when a changed/new file has no baseline usage nodes. Then continue COMP-21 through COMP-24 with separate tests and commits.
+1. COMP-17 through COMP-20 are locally committed and validated; see the progress report for commit IDs and evidence.
+2. COMP-21 custom provider monitoring is implemented locally. Await the independent targeted security review, address any findings, then commit with the final validation evidence.
+3. Continue COMP-22 monorepo intelligence, COMP-23 analysis performance, and COMP-24 advanced intelligence integration as separate implementation/test/commit checkpoints.
 
 ## Security and release boundary
 
@@ -17,3 +17,7 @@ No push, pull request, deployment, production database operation, live GitHub wr
 ## COMP-19/20 checkpoint update — 2026-12-04
 
 COMP-19 is committed as `3985b5df` with the previously recorded focused tests and reviewer follow-up. COMP-20 now invalidates all known compatibility results for changed/new supported source files, including `.pyi`, and rejects supplied indexes whose repository, SHA, or graph digest does not match. Deterministic compatibility ordering is covered. Validation passed: 10/10 focused tests, workspace `pnpm typecheck`, targeted ESLint, and diff check. See the progress report for commit identity and details.
+
+## COMP-21 local review checkpoint — 2026-12-04
+
+The monitor accepts only operator-registered custom sources with an exact hostname allowlist and a separate owner token. Generic source findings remain review-only and trigger no notifications or scans. The production HTTPS fetch path pins the connection to a validated public DNS address while preserving hostname TLS checks, same-host redirect revalidation, and bounded request/response sizes. Focused tests passed 43/43, workspace typecheck, targeted lint, and diff check passed. Configure the owner token as a high-entropy secret and use ingress-level throttling for invalid credentials. Independent follow-up security review is pending; no external source was fetched and no database beyond local disposable SQLite tests was used.

@@ -25,3 +25,9 @@ Reason: dead-code conclusions can suppress compatibility findings, so unresolved
 The `1.3` impact response includes a deterministic graph for repository, dependency, usage, finding and change nodes. Its digest binds the scan input and canonical change digest. Graph completeness follows scan and matching completeness and is cleared whenever preprocessing or expansion reaches a bound. Oversized arrays are rejected before sorting/copying.
 
 Reason: a partial graph must not look like a complete impact explanation, and graph construction must remain bounded even before node expansion begins.
+
+## D5 — Keep custom source monitoring operator-owned and review-only
+
+Decision: custom provider sources require exact deployment host allowlisting, public DNS validation with address pinning, and a separate owner token; their generic parser output is globally review-only and cannot trigger Slack notifications, provider rescans, or repository rescans.
+
+Reason: the shared source table has no workspace ownership model, and a generic source does not establish scanner applicability. Stable source IDs support multiple independent records for one provider without implying customer scope. The production fetch path pins HTTPS lookup to one validated DNS answer, rejects the full answer set if any address is non-public, preserves hostname-based TLS verification, and revalidates same-host redirects.

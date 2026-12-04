@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { getDatabase } from './db/index.js';
-import { DEDICATED_TIER_2_PROVIDERS, DEDICATED_TIER_3_PROVIDERS, getProviderChangelogProfile, parseDedicatedProviderChangelog, parseTier1ProviderChangelog, TIER_1_PROVIDERS, type DedicatedProvider, type Tier1Provider } from './provider-changelog-adapters.js';
+import { type DedicatedProvider, type Tier1Provider } from './provider-changelog-adapters.js';
+import { parseProviderChangelogSource, type ParserStatus, type StructuredChange } from './provider-change-parsing.js';
+export type { ParserStatus, StructuredChange } from './provider-change-parsing.js';
 import { fetchOfficialSource } from './provider-source-fetch.js';
 import type { SourceFetchOptions, SourceRow } from './provider-source-fetch.js';
 import { enqueueProviderChangeSlackNotifications } from './slack-provider-change-notifications.js';
@@ -45,6 +47,7 @@ const sourceByProvider = new Map(PROVIDER_CHANGE_SOURCES.map((source) => [source
 export type ProviderChangelogRefreshResult = {
   providerId: string;
   sourceUrl: string;
+  sourceId?: string;
   status: 'baseline' | 'unchanged' | 'changed' | 'failed' | 'skipped';
   entryId?: string;
   candidateId?: string;
@@ -58,6 +61,21 @@ export type ProviderChangelogRefreshResult = {
 };
 
 export type ProviderChangelogRefreshOptions = SourceFetchOptions & { now?: () => Date };
+
+export type CustomProviderChangeSourceInput = {
+  id: string;
+  providerId: string;
+  sourceUrl: string;
+  sourceType: ProviderChangeSource['sourceType'];
+};
+
+type CustomProviderSourceRow = SourceRow & {
+  provider_id: string;
+  source_url: string;
+  source_type: ProviderChangeSource['sourceType'];
+  adapter_id: string;
+  next_attempt_at: string | null;
+};
 
 function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
@@ -78,312 +96,51 @@ function payloadDate(payload: Record<string, unknown>, key: 'publishedAt' | 'eff
   return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null;
 }
 
-export type StructuredChange = {
-  key: string;
-  title: string;
-  description: string;
-  sourceLocator: string;
-  payload: Record<string, unknown>;
-};
-
-export type ParserStatus = 'structured' | 'review-only';
-
-function decodeHtml(value: string): string {
-  return value.replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&quot;/gi, '"').replace(/&#x27;/gi, "'").replace(/&#39;/gi, "'");
-}
-
-/**
- * OpenAI publishes deprecations as factual model/date/replacement tables.
- * This parser extracts only rows with a model and shutdown date; it never
- * invents an operation, package, or version scope.
- */
-function parseOpenAiDeprecations(source: ProviderChangeSource, body: string): StructuredChange[] {
-  const text = decodeHtml(body.replace(/<code[^>]*>(.*?)<\/code>/gis, '`$1`').replace(/<\/tr>/gi, '\n').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ' '));
-  const changes: StructuredChange[] = [];
-  for (const rawLine of text.split(/\r?\n/)) {
-    const line = rawLine.replace(/\s+/g, ' ').trim();
-    const dateMatch = line.match(/(\d{4}-\d{2}-\d{2}|(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},\s+\d{4})/i);
-    const models = [...line.matchAll(/`([^`]+)`/g)].map((match) => match[1]).filter((value): value is string => Boolean(value));
-    if (!dateMatch || models.length < 1 || /shutdown date|model \/ system|recommended replacement/i.test(line)) continue;
-    const affectedModel = models[0];
-    if (!affectedModel || affectedModel.includes('://') || affectedModel.length > 150) continue;
-    const replacement = models.length > 1 ? models[models.length - 1] : undefined;
-    const key = `openai-model-${sha256(`${affectedModel}:${dateMatch[1]}`).slice(0, 24)}`;
-    changes.push({
-      key,
-      title: `OpenAI model deprecation: ${affectedModel}`,
-      description: line.slice(0, 2_000),
-      sourceLocator: `${source.sourceUrl}#${key}`,
-      payload: {
-        changeId: key,
-        title: `OpenAI model deprecation: ${affectedModel}`,
-        sourceTitle: 'OpenAI API deprecations',
-        description: line.slice(0, 2_000),
-        changeType: 'model_retired',
-        applicabilityScope: { dimensions: ['provider', 'model'] },
-        affectedModels: [affectedModel],
-        ...(replacement && replacement !== affectedModel ? { replacement: { model: replacement } } : {}),
-        sourceFacts: [`The official deprecations page lists ${affectedModel} with shutdown date ${dateMatch[1]}.`],
-        unknowns: ['Package and call-site scope must be confirmed during review.'],
-        severity: 'high',
-      },
-    });
-  }
-  return changes;
-}
-
-function sourceText(body: string): string {
-  return decodeHtml(body
-    .replace(/<code[^>]*>(.*?)<\/code>/gis, '`$1`')
-    .replace(/<\/tr>/gi, '\n')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<[^>]+>/g, ' '))
-    .replace(/\r/g, '')
-    .replace(/[ \t]+/g, ' ');
-}
-
-function boundedIdentifier(value: string | undefined, maxLength = 160): string | undefined {
-  const normalized = value?.replace(/[.,;:()[\]{}]+$/g, '').trim();
-  return normalized && normalized.length <= maxLength && !/^https?:\/\//i.test(normalized) ? normalized : undefined;
-}
-
-function normalizeDateToken(value: string | undefined): string | undefined {
-  if (!value) return undefined;
-  const parsed = new Date(value.replaceAll('/', '-'));
-  if (Number.isNaN(parsed.getTime())) return undefined;
-  return parsed.toISOString().slice(0, 10);
-}
-
-/**
- * Conservative shared parser for the other official sources. It emits a
- * typed candidate only when the source contains both a high-confidence
- * lifecycle verb and a concrete API identifier. Otherwise the caller keeps
- * the source as an unstructured review candidate.
- */
-function parseHighConfidenceProviderChanges(source: ProviderChangeSource, body: string): StructuredChange[] {
-  const text = sourceText(body);
-  const profile = getProviderChangelogProfile(source.providerId);
-  const changes: StructuredChange[] = [];
-  const lines = text.split(/\n+/).map((line) => line.replace(/\s+/g, ' ').trim()).filter(Boolean);
-  for (const line of lines) {
-    const lifecycle = line.match(/\b(deprecat(?:ed|ion)|sunset|retir(?:ed|ing)|removed|removal|no longer supported|breaking change)\b/i);
-    if (!lifecycle) continue;
-    const profiledIdentifierKind = profile?.identifierKind;
-    const date = line.match(/\b(20\d{2}[-/]\d{1,2}[-/]\d{1,2}|(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},?\s+20\d{2})\b/i)?.[1];
-    const codeTokens = [...line.matchAll(/`([^`]+)`/g)].map((match) => boundedIdentifier(match[1])).filter((value): value is string => Boolean(value));
-    const profiledToken = profile?.identifierPatterns
-      .flatMap((pattern) => {
-        const codeToken = codeTokens.find((token) => {
-          pattern.lastIndex = 0;
-          return pattern.test(token);
-        });
-        return codeToken ?? line.match(pattern)?.[0] ?? [];
-      })
-      .find((value): value is string => Boolean(value));
-    if (profiledToken && !codeTokens.includes(profiledToken)) codeTokens.push(profiledToken);
-    const endpoint = line.match(/\/(?:v\d+\/)?[A-Za-z0-9_.{}:-]+(?:\/[A-Za-z0-9_.{}:-]+){1,8}/)?.[0];
-    const model = codeTokens.find((token) => /(?:^|[-_.:/])(?:gpt|claude|gemini|llama|mistral|command|sonnet|opus|turbo|model)[-_:.]/i.test(token));
-    const apiVersion = profiledIdentifierKind === 'api_version'
-      ? profiledToken
-      : line.match(/\b(?:20\d{2}[-/]\d{1,2}[-/]\d{1,2}|\d{4}-\d{2}-\d{2})\b/)?.[0];
-    let changeType: 'parameter_removed' | 'endpoint_removed' | 'model_retired' | 'api_version_retired' | 'enum_changed';
-    let dimensions: string[];
-    let affectedModels: string[] = [];
-    let affectedEndpoints: string[] = [];
-    let affectedParameters: string[] = [];
-    let apiVersionMetadata: Record<string, string> | undefined;
-    let enumMetadata: Record<string, unknown> | undefined;
-    let keyValue: string | undefined;
-    if (model) {
-      changeType = 'model_retired';
-      dimensions = ['provider', 'model'];
-      affectedModels = [model];
-      keyValue = model;
-    } else if (endpoint && /endpoint|route|path|url/i.test(line)) {
-      changeType = 'endpoint_removed';
-      dimensions = ['provider', 'endpoint'];
-      affectedEndpoints = [endpoint];
-      keyValue = endpoint;
-    } else if (apiVersion && /version|api[- ]?date|release/i.test(line)) {
-      changeType = 'api_version_retired';
-      dimensions = ['provider', 'api_version'];
-      apiVersionMetadata = { version: apiVersion };
-      keyValue = apiVersion;
-    } else if (/\bparameter\b|\bfield\b|\bargument\b|\bproperty\b/i.test(line) && codeTokens[0]) {
-      changeType = 'parameter_removed';
-      dimensions = ['provider', 'parameter', 'operation'];
-      affectedParameters = [codeTokens[0]];
-      keyValue = codeTokens[0];
-    } else if (/\benum\b|\bvalue\b|\bconstant\b/i.test(line) && codeTokens[0]) {
-      changeType = 'enum_changed';
-      dimensions = ['provider', 'enum'];
-      enumMetadata = { name: codeTokens[0], removedValues: [], addedValues: [] };
-      keyValue = codeTokens[0];
-    } else if (profiledToken) {
-      const identifierKind = profiledIdentifierKind ?? 'operation';
-      if (identifierKind === 'model') {
-        changeType = 'model_retired';
-        dimensions = ['provider', 'model'];
-        affectedModels = [profiledToken];
-      } else if (identifierKind === 'endpoint') {
-        changeType = 'endpoint_removed';
-        dimensions = ['provider', 'endpoint'];
-        affectedEndpoints = [profiledToken];
-      } else if (identifierKind === 'api_version') {
-        changeType = 'api_version_retired';
-        dimensions = ['provider', 'api_version'];
-        apiVersionMetadata = { version: profiledToken };
-      } else if (identifierKind === 'service') {
-        changeType = 'endpoint_removed';
-        dimensions = ['provider', 'resource'];
-        keyValue = profiledToken;
-      } else {
-        // Provider profiles identify an SDK operation, not a parameter. Use
-        // endpoint_removed with an operation target so the shared scope
-        // validator can approve it without inventing package/version data.
-        changeType = 'endpoint_removed';
-        dimensions = ['provider', 'operation'];
-      }
-      keyValue = keyValue ?? profiledToken;
-    } else {
-      continue;
-    }
-    const fingerprintKey = `${source.providerId}:${changeType}:${keyValue}:${date ?? line}`;
-    const key = `${source.providerId}-detected-${sha256(fingerprintKey).slice(0, 24)}`;
-    const description = line.slice(0, 2_000);
-    changes.push({
-      key,
-      title: `${source.displayName} ${changeType.replaceAll('_', ' ')}: ${keyValue}`,
-      description,
-      sourceLocator: `${source.sourceUrl}#${key}`,
-      payload: {
-        changeId: key,
-        title: `${source.displayName} ${changeType.replaceAll('_', ' ')}: ${keyValue}`,
-        sourceTitle: `${source.displayName} official change source`,
-        description,
-        changeType,
-        applicabilityScope: { dimensions },
-        affectedModels,
-        affectedEndpoints,
-        affectedParameters,
-        ...(profiledIdentifierKind === 'service' ? { affectedResources: [profiledToken] } : {}),
-        apiOperationPatterns: dimensions.includes('operation') ? [keyValue ?? 'unknown-operation'] : [],
-        ...(apiVersionMetadata ? { apiVersionMetadata } : {}),
-        ...(enumMetadata ? { enumMetadata } : {}),
-        ...(normalizeDateToken(date) ? { removalAt: normalizeDateToken(date) } : {}),
-        sourceFacts: [`The official ${source.displayName} source contains a ${lifecycle[1]} notice for ${keyValue}.`],
-        unknowns: ['Package, version range, and exact call-site scope require human review.'],
-        severity: 'high',
-      },
-    });
-  }
-  return changes.slice(0, 25);
-}
-
-function parseStructuredChanges(source: ProviderChangeSource, body: string): { changes: StructuredChange[]; parserStatus: ParserStatus } {
-  if ((TIER_1_PROVIDERS as readonly string[]).includes(source.providerId)) {
-    return { parserStatus: 'structured', changes: parseTier1ProviderChangelog(source.providerId as Tier1Provider, body, { sourceUrl: source.sourceUrl }).changes.map((change) => {
-      const identifiers = change.identifiers;
-      const affectedEndpoints = identifiers.filter((item) => item.kind === 'endpoint').map((item) => item.value);
-      const affectedParameters = identifiers.filter((item) => item.kind === 'parameter').map((item) => item.value);
-      const affectedModels = identifiers.filter((item) => item.kind === 'model').map((item) => item.value);
-      const affectedResources = identifiers.filter((item) => item.kind === 'service').map((item) => item.value);
-      const apiOperationPatterns = [...new Set(identifiers
-        .filter((item) => item.kind === 'sdk_method')
-        .flatMap((item) => [item.value, item.value.split('.').at(-1)]).filter((value): value is string => Boolean(value)))];
-      const apiVersion = identifiers.find((item) => item.kind === 'api_version')?.value;
-      const apiVersionMetadata = apiVersion ? { version: apiVersion } : undefined;
-      const replacement = change.replacement;
-      // Adapter-specific names are normalized at the reviewed-registry boundary.
-      // The shared contract intentionally uses provider-neutral compatibility types.
-      const normalizedChangeType = change.changeType === 'sdk_method_removed'
-        ? 'method_removed'
-        : change.changeType === 'service_deprecated'
-          ? 'endpoint_removed'
-          : change.changeType;
-      const dimensions = identifiers
-        .filter((item) => item.kind !== 'service' || change.changeType === 'service_deprecated')
-        .map((item) => item.kind === 'sdk_method' ? 'operation' : item.kind === 'service' ? 'resource' : item.kind);
-      const key = change.id;
-      return {
-        key,
-        title: change.title,
-        description: change.evidence.excerpt,
-        sourceLocator: `${source.sourceUrl}#${change.evidence.locator}`,
-        payload: {
-          changeId: key,
-          title: change.title,
-          sourceTitle: `${source.displayName} official change source`,
-          description: change.evidence.excerpt,
-          changeType: normalizedChangeType,
-          applicabilityScope: { dimensions: ['provider', ...new Set(dimensions)] },
-          affectedModels,
-          affectedEndpoints,
-          affectedParameters,
-          affectedResources,
-          apiOperationPatterns,
-          ...(apiVersionMetadata ? { apiVersionMetadata } : {}),
-          ...(replacement ? { replacement: { [replacement.kind === 'model' ? 'model' : replacement.kind === 'endpoint' ? 'endpoint' : replacement.kind === 'sdk_method' ? 'operation' : 'service']: replacement.value } } : {}),
-          ...(change.dates.announced ? { publishedAt: change.dates.announced } : {}),
-          ...(change.dates.effective ? { removalAt: change.dates.effective } : {}),
-          sourceFacts: [change.evidence.excerpt],
-          unknowns: ['Package, version range, and exact call-site scope require human review.'],
-          severity: 'high',
-        },
-      } satisfies StructuredChange;
-    }) };
-  }
-  if ([...DEDICATED_TIER_2_PROVIDERS, ...DEDICATED_TIER_3_PROVIDERS].includes(source.adapterId as DedicatedProvider)) {
-    return { parserStatus: 'structured', changes: parseDedicatedProviderChangelog(source.adapterId as DedicatedProvider, body, { sourceUrl: source.sourceUrl }).changes.map((change) => {
-      const identifiers = change.identifiers;
-      const affectedEndpoints = identifiers.filter((item) => item.kind === 'endpoint').map((item) => item.value);
-      const affectedParameters = identifiers.filter((item) => item.kind === 'parameter').map((item) => item.value);
-      const affectedResources = identifiers.filter((item) => item.kind === 'service').map((item) => item.value);
-      const apiVersion = identifiers.find((item) => item.kind === 'api_version')?.value;
-      const apiVersionMetadata = apiVersion ? { version: apiVersion } : undefined;
-      const replacement = change.replacement;
-      const normalizedChangeType = change.changeType === 'sdk_method_removed' ? 'endpoint_removed' : change.changeType === 'service_deprecated' ? 'endpoint_removed' : change.changeType;
-      const dimensions = identifiers.map((item) => item.kind === 'sdk_method' ? 'operation' : item.kind === 'service' ? 'resource' : item.kind);
-      return {
-        key: change.id,
-        title: change.title,
-        description: change.evidence.excerpt,
-        sourceLocator: `${source.sourceUrl}#${change.evidence.locator}`,
-        payload: {
-          changeId: change.id,
-          title: change.title,
-          sourceTitle: `${source.displayName} official change source`,
-          description: change.evidence.excerpt,
-          changeType: normalizedChangeType,
-          applicabilityScope: { dimensions: ['provider', ...new Set(dimensions)] },
-          affectedModels: [],
-          affectedEndpoints,
-          affectedParameters,
-          affectedResources,
-          apiOperationPatterns: identifiers.filter((item) => item.kind === 'sdk_method').map((item) => item.value),
-          ...(apiVersionMetadata ? { apiVersionMetadata } : {}),
-          ...(replacement ? { replacement: { [replacement.kind === 'endpoint' ? 'endpoint' : replacement.kind === 'sdk_method' ? 'operation' : replacement.kind === 'service' ? 'service' : replacement.kind]: replacement.value } } : {}),
-          ...(change.dates.effective ? { removalAt: change.dates.effective } : {}),
-          sourceFacts: [change.evidence.excerpt],
-          unknowns: ['Package, version range, and exact call-site scope require human review.'],
-          severity: 'high',
-        },
-      } satisfies StructuredChange;
-    }) };
-  }
-  if (source.adapterId === 'openai') return { parserStatus: 'structured', changes: parseOpenAiDeprecations(source, body) };
-  return { parserStatus: 'structured', changes: parseHighConfidenceProviderChanges(source, body) };
-}
-
-/**
- * Parses a captured provider document without network or database side effects.
- * This is used by deterministic tests and replay tooling; persistence remains
- * owned by refreshProviderChangelog().
- */
 export function parseProviderChangelogBody(providerId: string, body: string): { changes: readonly StructuredChange[]; parserStatus: ParserStatus } {
   const source = sourceByProvider.get(providerId);
   if (!source) throw new Error(`UNKNOWN_PROVIDER_SOURCE:${providerId}`);
-  return parseStructuredChanges(source, body);
+  return parseProviderChangelogSource(source, body);
+}
+function customSourceAllowedHosts(): Set<string> {
+  return new Set((process.env.APIPROOF_CUSTOM_PROVIDER_SOURCE_HOSTS ?? '').split(',').map((host) => host.trim().toLowerCase()).filter(Boolean));
+}
+
+function parseCustomSourceUrl(sourceUrl: string): URL {
+  if (sourceUrl.length > 2_048) throw new Error('CUSTOM_SOURCE_URL_INVALID');
+  let url: URL;
+  try { url = new URL(sourceUrl); } catch { throw new Error('CUSTOM_SOURCE_URL_INVALID'); }
+  const host = url.hostname.toLowerCase();
+  if (url.protocol !== 'https:' || url.port || url.username || url.password || url.search || url.hash
+    || !host || host.includes(':') || /^\d+(?:\.\d+){3}$/.test(host)
+    || !customSourceAllowedHosts().has(host)) throw new Error('CUSTOM_SOURCE_HOST_NOT_ALLOWLISTED');
+  return url;
+}
+
+/**
+ * Registers an operator-approved public source. Custom URLs are never accepted
+ * from ordinary workspace requests; their exact host must be deployment-
+ * allowlisted. Generic candidates remain review-only and cannot enqueue scans.
+ */
+export async function registerCustomProviderChangeSource(input: CustomProviderChangeSourceInput, now = new Date()): Promise<void> {
+  if (!/^custom-source-[a-z0-9](?:[a-z0-9-]{0,70}[a-z0-9])?$/.test(input.id)
+    || !/^custom-[a-z0-9](?:[a-z0-9-]{0,70}[a-z0-9])?$/.test(input.providerId)
+    || !['official-changelog', 'official-documentation', 'release-notes', 'deprecation-notice', 'official-api-reference'].includes(input.sourceType)) throw new Error('CUSTOM_SOURCE_IDENTITY_INVALID');
+  parseCustomSourceUrl(input.sourceUrl);
+  const db = getDatabase();
+  const existing = await db.queryOne<{ id: string; provider_id: string; source_url: string; source_type: string; adapter_id: string }>(
+    'SELECT id, provider_id, source_url, source_type, adapter_id FROM provider_change_sources WHERE id = ? OR source_url = ? LIMIT 1',
+    [input.id, input.sourceUrl],
+  );
+  if (existing) {
+    if (existing.id === input.id && existing.provider_id === input.providerId && existing.source_url === input.sourceUrl
+      && existing.source_type === input.sourceType && existing.adapter_id === 'generic-official-source') return;
+    throw new Error('CUSTOM_SOURCE_ID_OR_URL_ALREADY_REGISTERED');
+  }
+  const timestamp = now.toISOString();
+  await db.execute(`INSERT INTO provider_change_sources
+    (id, provider_id, source_url, source_type, adapter_id, enabled, created_at, updated_at, next_attempt_at)
+    VALUES (?, ?, ?, ?, 'generic-official-source', 1, ?, ?, ?)`,
+  [input.id, input.providerId, input.sourceUrl, input.sourceType, timestamp, timestamp, timestamp]);
 }
 
 async function ensureSource(source: ProviderChangeSource, now: string): Promise<SourceRow> {
@@ -401,18 +158,51 @@ async function ensureSource(source: ProviderChangeSource, now: string): Promise<
 export async function refreshProviderChangelog(providerId: string, options: ProviderChangelogRefreshOptions = {}): Promise<ProviderChangelogRefreshResult> {
   const source = sourceByProvider.get(providerId);
   if (!source) throw new Error(`UNKNOWN_PROVIDER_SOURCE:${providerId}`);
+  return refreshSource(source, options, false);
+}
+
+function customSourceFromRow(row: CustomProviderSourceRow): ProviderChangeSource {
+  if (row.adapter_id !== 'generic-official-source' || !row.id.startsWith('custom-source-') || !row.provider_id.startsWith('custom-')) {
+    throw new Error('CUSTOM_SOURCE_REGISTRATION_INVALID');
+  }
+  parseCustomSourceUrl(row.source_url);
+  return { id: row.id, providerId: row.provider_id, displayName: row.provider_id.slice('custom-'.length).replaceAll('-', ' '), sourceUrl: row.source_url,
+    sourceType: row.source_type, adapterId: 'generic-official-source' };
+}
+
+export async function refreshCustomProviderSource(sourceId: string, options: ProviderChangelogRefreshOptions = {}): Promise<ProviderChangelogRefreshResult> {
+  const row = await getDatabase().queryOne<CustomProviderSourceRow>(`SELECT id, provider_id, source_url, source_type, adapter_id, enabled,
+    content_hash, etag, last_modified, next_attempt_at FROM provider_change_sources WHERE id = ?`, [sourceId]);
+  if (!row) throw new Error('CUSTOM_SOURCE_NOT_FOUND');
+  const source = customSourceFromRow(row);
+  return refreshSource(source, options, true);
+}
+
+async function refreshCustomProviderSourceSafely(row: CustomProviderSourceRow, options: ProviderChangelogRefreshOptions): Promise<ProviderChangelogRefreshResult> {
+  try {
+    return await refreshCustomProviderSource(row.id, options);
+  } catch (error) {
+    const errorCode = error instanceof Error && /^[A-Z0-9_:-]+$/.test(error.message) ? error.message : 'CUSTOM_SOURCE_REFRESH_FAILED';
+    return { providerId: row.provider_id, sourceId: row.id, sourceUrl: row.source_url, status: 'failed', errorCode };
+  }
+}
+
+async function refreshSource(source: ProviderChangeSource, options: ProviderChangelogRefreshOptions, custom: boolean): Promise<ProviderChangelogRefreshResult> {
   const nowDate = options.now?.() ?? new Date();
   const now = nowDate.toISOString();
   const db = getDatabase();
-  const row = await ensureSource(source, now);
+  const row = custom
+    ? await db.queryOne<SourceRow>('SELECT id, enabled, content_hash, etag, last_modified FROM provider_change_sources WHERE id = ?', [source.id])
+    : await ensureSource(source, now);
+  if (!row) throw new Error('SOURCE_ROW_NOT_CREATED');
   if (row.enabled === false || row.enabled === 0) {
-    return { providerId, sourceUrl: source.sourceUrl, status: 'skipped', skipReason: 'disabled' };
+    return { providerId: source.providerId, sourceUrl: source.sourceUrl, ...(custom ? { sourceId: source.id } : {}), status: 'skipped', skipReason: 'disabled' };
   }
   try {
     const fetched = await fetchOfficialSource(source, row, options);
     if (fetched.status === 304) {
       await db.execute('UPDATE provider_change_sources SET last_fetched_at = ?, last_success_at = ?, next_attempt_at = ?, updated_at = ?, last_error_code = NULL, last_error_at = NULL WHERE id = ?', [now, now, nextAttempt(nowDate), now, row.id]);
-      return { providerId, sourceUrl: source.sourceUrl, status: 'unchanged' };
+      return { providerId: source.providerId, sourceUrl: source.sourceUrl, ...(custom ? { sourceId: source.id } : {}), status: 'unchanged' };
     }
     const contentHash = sha256(fetched.body);
     const firstSnapshot = !row.content_hash;
@@ -422,7 +212,7 @@ export async function refreshProviderChangelog(providerId: string, options: Prov
     const entryIds: string[] = [];
     let rescansQueued = 0;
     let repositoryRescansQueued = 0;
-    const parsed = parseStructuredChanges(source, fetched.body);
+    const parsed = parseProviderChangelogSource(source, fetched.body);
     const structuredChanges = parsed.changes;
     const parserStatus: ParserStatus = structuredChanges.length > 0 ? parsed.parserStatus : 'review-only';
     if (firstSnapshot || changed) {
@@ -490,16 +280,18 @@ export async function refreshProviderChangelog(providerId: string, options: Prov
           }
         }
         if (changed) {
-          await enqueueProviderChangeSlackNotifications(entryIds, tx);
-          rescansQueued = await enqueueProviderSourceChangeRescans(tx, source.providerId, now);
-          repositoryRescansQueued = await enqueueRepositoryProviderSourceChangeRescans(tx, source.providerId, now);
+          if (!custom) {
+            await enqueueProviderChangeSlackNotifications(entryIds, tx);
+            rescansQueued = await enqueueProviderSourceChangeRescans(tx, source.providerId, now);
+            repositoryRescansQueued = await enqueueRepositoryProviderSourceChangeRescans(tx, source.providerId, now);
+          }
         }
         await tx.execute('UPDATE provider_change_sources SET content_hash = ?, etag = ?, last_modified = ?, last_fetched_at = ?, last_success_at = ?, next_attempt_at = ?, failure_count = 0, last_error_code = NULL, last_error_at = NULL, updated_at = ? WHERE id = ?', [contentHash, fetched.etag, fetched.lastModified, now, now, nextAttempt(nowDate), now, row.id]);
       });
     } else {
       await db.execute('UPDATE provider_change_sources SET last_fetched_at = ?, last_success_at = ?, next_attempt_at = ?, failure_count = 0, last_error_code = NULL, last_error_at = NULL, updated_at = ? WHERE id = ?', [now, now, nextAttempt(nowDate), now, row.id]);
     }
-    const result: ProviderChangelogRefreshResult = { providerId, sourceUrl: source.sourceUrl, status: firstSnapshot ? 'baseline' : changed ? 'changed' : 'unchanged', detectedChanges: structuredChanges.length, parserStatus };
+    const result: ProviderChangelogRefreshResult = { providerId: source.providerId, sourceUrl: source.sourceUrl, ...(custom ? { sourceId: source.id } : {}), status: firstSnapshot ? 'baseline' : changed ? 'changed' : 'unchanged', detectedChanges: structuredChanges.length, parserStatus };
     if (entryId) result.entryId = entryId;
     if (candidateId) result.candidateId = candidateId;
     if (rescansQueued > 0) result.rescansQueued = rescansQueued;
@@ -508,7 +300,7 @@ export async function refreshProviderChangelog(providerId: string, options: Prov
   } catch (error) {
     const errorCode = error instanceof Error && /^[A-Z0-9_:-]+$/.test(error.message) ? error.message : 'SOURCE_REFRESH_FAILED';
     await db.execute('UPDATE provider_change_sources SET last_fetched_at = ?, next_attempt_at = ?, failure_count = failure_count + 1, last_error_code = ?, last_error_at = ?, updated_at = ? WHERE id = ?', [now, nextAttempt(nowDate), errorCode, now, now, row.id]);
-    return { providerId, sourceUrl: source.sourceUrl, status: 'failed', errorCode };
+    return { providerId: source.providerId, sourceUrl: source.sourceUrl, ...(custom ? { sourceId: source.id } : {}), status: 'failed', errorCode };
   }
 }
 
@@ -517,11 +309,11 @@ export async function refreshAllProviderChangelogs(options: ProviderChangelogRef
   const queue = [...PROVIDER_CHANGE_SOURCES];
   const now = options.now?.() ?? new Date();
   const nowIso = now.toISOString();
-  const sourceRows = await getDatabase().query<{ provider_id: string; enabled: number | boolean; next_attempt_at: string | null }>(
-    'SELECT provider_id, enabled, next_attempt_at FROM provider_change_sources',
+  const sourceRows = await getDatabase().query<{ id: string; provider_id: string; source_url: string; source_type: ProviderChangeSource['sourceType']; adapter_id: string; enabled: number | boolean; next_attempt_at: string | null }>(
+    'SELECT id, provider_id, source_url, source_type, adapter_id, enabled, next_attempt_at FROM provider_change_sources',
   );
   const sourceStateByProvider = new Map(sourceRows.map((row) => [row.provider_id, row]));
-  const due = queue.filter((source) => {
+  const dueCatalog = queue.filter((source) => {
     const sourceState = sourceStateByProvider.get(source.providerId);
     if (sourceState && (sourceState.enabled === false || sourceState.enabled === 0)) {
       results.push({ providerId: source.providerId, sourceUrl: source.sourceUrl, status: 'skipped', skipReason: 'disabled' });
@@ -532,18 +324,33 @@ export async function refreshAllProviderChangelogs(options: ProviderChangelogRef
     results.push({ providerId: source.providerId, sourceUrl: source.sourceUrl, status: 'skipped', skipReason: 'not_due', nextAttemptAt });
     return false;
   });
+  const dueCustom: CustomProviderSourceRow[] = [];
+  for (const row of sourceRows.filter((source) => source.adapter_id === 'generic-official-source' && source.id.startsWith('custom-source-'))) {
+    if (row.enabled === false || row.enabled === 0) {
+      results.push({ providerId: row.provider_id, sourceId: row.id, sourceUrl: row.source_url, status: 'skipped', skipReason: 'disabled' });
+    } else if (row.next_attempt_at && row.next_attempt_at > nowIso) {
+      results.push({ providerId: row.provider_id, sourceId: row.id, sourceUrl: row.source_url, status: 'skipped', skipReason: 'not_due', nextAttemptAt: row.next_attempt_at });
+    } else {
+      dueCustom.push(row as CustomProviderSourceRow);
+    }
+  }
+  const dueCount = dueCatalog.length + dueCustom.length;
   // SQLite is the local/test adapter and serializes writes; Postgres can use
   // bounded parallelism without turning one refresh into a lock storm.
   const concurrency = getDatabase().engine === 'sqlite' ? 1 : 3;
   const worker = async (): Promise<void> => {
-    while (due.length > 0) {
-      const source = due.shift();
-      if (source) results.push(await refreshProviderChangelog(source.providerId, options));
-      else break;
+    while (dueCatalog.length + dueCustom.length > 0) {
+      const source = dueCatalog.shift();
+      if (source) {
+        results.push(await refreshProviderChangelog(source.providerId, options));
+        continue;
+      }
+      const customSource = dueCustom.shift();
+      if (customSource) results.push(await refreshCustomProviderSourceSafely(customSource, options));
     }
   };
-  await Promise.all(Array.from({ length: Math.min(concurrency, due.length) }, () => worker()));
-  return results.sort((a, b) => a.providerId.localeCompare(b.providerId, 'en'));
+  await Promise.all(Array.from({ length: Math.min(concurrency, dueCount) }, () => worker()));
+  return results.sort((a, b) => (a.sourceId ?? a.providerId).localeCompare(b.sourceId ?? b.providerId, 'en'));
 }
 
 export function getProviderChangeSource(providerId: string): ProviderChangeSource | undefined {

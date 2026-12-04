@@ -5,6 +5,7 @@ const SOURCE_FRESHNESS_WINDOW_MS = 6 * 60 * 60 * 1000;
 
 export type ProviderSourceHealth = {
   providerId: string;
+  sourceId?: string;
   sourceUrl: string;
   sourceType: string;
   adapterId: string;
@@ -19,7 +20,11 @@ export type ProviderSourceHealth = {
 };
 
 type SourceHealthRow = {
+  id: string;
   provider_id: string;
+  source_url: string;
+  source_type: ProviderSourceHealth['sourceType'];
+  adapter_id: string;
   enabled: number | boolean;
   last_fetched_at: string | null;
   last_success_at: string | null;
@@ -28,21 +33,21 @@ type SourceHealthRow = {
   last_error_code: string | null;
 };
 
-type ParserRow = { provider_id: string; evidence_json: string };
+type ParserRow = { source_id: string; provider_id: string; evidence_json: string };
 
 /** Returns operational source state without inferring scanner capability. */
 export async function getProviderSourceHealth(now = new Date()): Promise<ProviderSourceHealth[]> {
   const rows = await getDatabase().query<SourceHealthRow>(`
-    SELECT provider_id, enabled, last_fetched_at, last_success_at,
+    SELECT id, provider_id, source_url, source_type, adapter_id, enabled, last_fetched_at, last_success_at,
            next_attempt_at, failure_count, last_error_code
     FROM provider_change_sources
   `);
   const parserRows = await getDatabase().query<ParserRow>(`
-    SELECT provider_id, evidence_json
+    SELECT source_id, provider_id, evidence_json
     FROM provider_changelog_entries
     ORDER BY last_seen_at DESC
   `);
-  const parserByProvider = new Map<string, ProviderSourceHealth['parserStatus']>();
+  const parserBySource = new Map<string, ProviderSourceHealth['parserStatus']>();
   const evidenceOnlyFallbackByProvider = new Map<string, ProviderSourceHealth['parserStatus']>();
   for (const row of parserRows) {
     try {
@@ -51,7 +56,7 @@ export async function getProviderSourceHealth(now = new Date()): Promise<Provide
         // Monitor-produced entries are authoritative. Seeded official
         // candidates intentionally omit parserStatus because they are
         // evidence-only queue records, not proof that the source was parsed.
-        if (!parserByProvider.has(row.provider_id)) parserByProvider.set(row.provider_id, evidence.parserStatus);
+        if (!parserBySource.has(row.source_id)) parserBySource.set(row.source_id, evidence.parserStatus);
       } else if (!evidenceOnlyFallbackByProvider.has(row.provider_id)) {
         evidenceOnlyFallbackByProvider.set(row.provider_id, 'review-only');
       }
@@ -59,9 +64,14 @@ export async function getProviderSourceHealth(now = new Date()): Promise<Provide
       if (!evidenceOnlyFallbackByProvider.has(row.provider_id)) evidenceOnlyFallbackByProvider.set(row.provider_id, 'review-only');
     }
   }
-  const byProvider = new Map(rows.map((row) => [row.provider_id, row]));
-  return PROVIDER_CHANGE_SOURCES.map((source) => {
-    const row = byProvider.get(source.providerId);
+  const catalogIds = new Set(PROVIDER_CHANGE_SOURCES.map((source) => source.id));
+  const customSources = rows.filter((row) => row.id.startsWith('custom-source-') && row.provider_id.startsWith('custom-') && row.adapter_id === 'generic-official-source')
+    .map((row) => ({ id: row.id, providerId: row.provider_id, displayName: row.provider_id.slice('custom-'.length), sourceUrl: row.source_url,
+      sourceType: row.source_type, adapterId: 'generic-official-source' as const }));
+  const sourceDefinitions = [...PROVIDER_CHANGE_SOURCES, ...customSources];
+  const bySource = new Map(rows.map((row) => [row.id, row]));
+  return sourceDefinitions.map((source) => {
+    const row = bySource.get(source.id);
     const enabled = row ? Boolean(row.enabled) : true;
     const lastSuccessTimestamp = row?.last_success_at ? Date.parse(row.last_success_at) : Number.NaN;
     const successIsFresh = Number.isFinite(lastSuccessTimestamp)
@@ -78,6 +88,7 @@ export async function getProviderSourceHealth(now = new Date()): Promise<Provide
             : 'healthy';
     return {
       providerId: source.providerId,
+      ...(!catalogIds.has(source.id) ? { sourceId: source.id } : {}),
       sourceUrl: source.sourceUrl,
       sourceType: source.sourceType,
       adapterId: source.adapterId,
@@ -88,7 +99,7 @@ export async function getProviderSourceHealth(now = new Date()): Promise<Provide
       nextAttemptAt: row?.next_attempt_at ?? null,
       failureCount: row?.failure_count ?? 0,
       lastErrorCode: row?.last_error_code ?? null,
-      parserStatus: parserByProvider.get(source.providerId) ?? evidenceOnlyFallbackByProvider.get(source.providerId) ?? 'not-run',
+      parserStatus: parserBySource.get(source.id) ?? evidenceOnlyFallbackByProvider.get(source.providerId) ?? 'not-run',
     };
   });
 }

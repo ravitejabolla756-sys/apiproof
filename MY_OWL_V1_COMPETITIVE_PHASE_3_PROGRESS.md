@@ -40,9 +40,8 @@
 - COMP-17 OpenAPI comparison: locally committed and reviewer-verified.
 - COMP-18 reachability analysis: locally committed and reviewer-verified.
 - COMP-19 API impact graph: committed as `3985b5df`; focused validation and independent review passed.
-- COMP-20 incremental scanning: in progress; closing new-file invalidation gaps in the existing planner.
-- COMP-20 incremental scanning: not started.
-- COMP-21 custom provider monitoring: not started.
+- COMP-20 incremental scanning: implemented and committed as `1b12b195`; focused validation and workspace TypeScript passed.
+- COMP-21 custom provider monitoring: implementation and focused validation complete locally; final independent security review and commit pending.
 - COMP-22 monorepo intelligence: not started.
 - COMP-23 analysis performance: not started.
 - COMP-24 advanced intelligence integration: not started.
@@ -52,4 +51,24 @@
 - Trusted PostgreSQL worker tenant operations require narrow DB-owned job/lease-bound operations and authoritative migration history for unresolved IDs 024–027. The security review recommends against a generic worker-selected tenant context. No worker authorization bypass, database mutation, migration registration, or production access occurred.
 - The most recent full Phase 2 regression run did not emit aggregate counts because Vitest remained alive after test files completed. File-level results and the later focused fixture correction are in the Phase 2 progress report.
 - Production remains **NO-GO**.
+
+## COMP-20 — Incremental scanning and index provenance
+
+- Changed/new source files are always reanalyzed, including files with no baseline usage node; source changes invalidate reuse of all known compatibility change results.
+- New-file detection follows current analyzer support, including Python `.pyi` and TypeScript/JavaScript, Python, Go, Java, Kotlin, and C#. Unsupported Ruby/Rust extensions are not treated as supported analyzer inputs.
+- Reusable indexes carry repository ID, baseline SHA, and graph digest; both incremental planning and complexity reporting reject stale or mismatched indexes.
+- Compatibility results are sorted canonically to keep graph output deterministic.
+- Validation: `tests/incremental-graph-v2.test.ts` **10/10 passed**; workspace `pnpm typecheck`, targeted ESLint, and `git diff --check` passed. Independent reviewer found no remaining issue.
+- Local commit `1b12b195`; no publication.
+
+## COMP-21 — Registered custom provider-source monitoring
+
+- Added an operator-registered generic official-source path keyed by stable source ID, reusing the existing bounded fetcher and conservative generic parser.
+- Registration requires a separate owner source-admin token and an exact deployment-configured host allowlist (`APIPROOF_PROVIDER_SOURCE_ADMIN_TOKEN`, `APIPROOF_CUSTOM_PROVIDER_SOURCE_HOSTS`). The ordinary worker signature cannot register sources.
+- Multiple custom sources may share one provider ID without sharing snapshot/health identity. The existing database source table is reused; no migration was added.
+- Changed-source candidates remain globally scoped `needs_review`; custom sources do not enqueue Slack notifications or repository/provider rescans. Scanner coverage and reviewed production rules remain separate.
+- Added scheduler and source-health support, a custom-source route, and deterministic tests for allowlist admission, owner/worker authorization separation, same-provider source identity, schedule state, health, and no side effects.
+- Validation: **43 tests passed** across five focused files; workspace `pnpm typecheck`, targeted ESLint, and `git diff --check` passed. Coverage includes source registration/authorization/health/scheduling, no customer side effects, DNS rebinding defenses, reserved and private address rejection, owner-rate-limit behavior despite forwarded IP changes, and pinning the connector lookup callback. Changed source and test modules are all under 500 lines.
+- Transport hardening: production HTTPS fetch pins the connection lookup to a validated public address while retaining the URL hostname for TLS certificate/SNI checks; every DNS answer is checked against blocked/special-use ranges, same-host redirects are re-resolved and revalidated, response headers cap at 16 KiB, body bytes cap at 5 MB, and request timeouts remain enforced. Admin request bodies cap at 8 KiB; source-admin attempts use fail-closed shared DB rate limits and successful registrations emit a safe ID-only audit event. Tests use injected local transports only; no custom source has been configured or fetched.
+- Operations gate: the valid owner credential has a shared fail-closed quota. Deployments must provision it as a high-entropy secret and apply ingress-level throttling for invalid credentials; untrusted forwarded addresses are not used to create rate-limit database keys.
 
