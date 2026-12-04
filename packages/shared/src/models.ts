@@ -167,14 +167,58 @@ export const ImpactFindingSchema = z.strictObject({
 });
 export type ImpactFinding = z.infer<typeof ImpactFindingSchema>;
 
+export const ImpactGraphNodeSchema = z.strictObject({
+  id: z.string().regex(/^[a-f0-9]{64}$/),
+  kind: z.enum(['repository', 'change', 'dependency', 'usage', 'impact']),
+  label: z.string().min(1).max(500),
+  file: z.string().optional(),
+  line: z.number().int().positive().optional(),
+  reachability: z.enum(['REACHABLE', 'UNREACHABLE', 'UNKNOWN']).optional(),
+});
+export type ImpactGraphNode = z.infer<typeof ImpactGraphNodeSchema>;
+
+export const ImpactGraphEdgeSchema = z.strictObject({
+  id: z.string().regex(/^[a-f0-9]{64}$/),
+  from: z.string().regex(/^[a-f0-9]{64}$/),
+  to: z.string().regex(/^[a-f0-9]{64}$/),
+  relation: z.enum(['CONTAINS', 'DECLARES_DEPENDENCY', 'PRODUCES_FINDING', 'MATCHES_CHANGE', 'AFFECTS_USAGE']),
+});
+export type ImpactGraphEdge = z.infer<typeof ImpactGraphEdgeSchema>;
+
+export const ImpactGraphSchema = z.strictObject({
+  inputDigest: z.string().regex(/^[a-f0-9]{64}$/),
+  complete: z.boolean(),
+  truncated: z.boolean(),
+  limitations: z.array(z.enum(['SCAN_INCOMPLETE', 'MATCHING_INCOMPLETE', 'IMPACT_LIMIT', 'NODE_LIMIT', 'EDGE_LIMIT'])),
+  nodes: z.array(ImpactGraphNodeSchema).max(10_000),
+  edges: z.array(ImpactGraphEdgeSchema).max(15_000),
+}).superRefine((graph, ctx) => {
+  const kinds = new Map(graph.nodes.map((node) => [node.id, node.kind]));
+  const endpoints: Record<ImpactGraphEdge['relation'], [ImpactGraphNode['kind'], ImpactGraphNode['kind']]> = {
+    CONTAINS: ['repository', 'usage'],
+    DECLARES_DEPENDENCY: ['repository', 'dependency'],
+    PRODUCES_FINDING: ['change', 'impact'],
+    MATCHES_CHANGE: ['impact', 'usage'],
+    AFFECTS_USAGE: ['change', 'usage'],
+  };
+  graph.edges.forEach((edge, index) => {
+    const expected = endpoints[edge.relation];
+    if (kinds.get(edge.from) !== expected[0] || kinds.get(edge.to) !== expected[1]) {
+      ctx.addIssue({ code: 'custom', path: ['edges', index], message: 'Impact graph edge endpoints do not match its relation.' });
+    }
+  });
+});
+export type ImpactGraph = z.infer<typeof ImpactGraphSchema>;
+
 export const ImpactResultSchema = z.strictObject({
-  schemaVersion: z.enum(['1.0', '1.1', '1.2']),
+  schemaVersion: z.enum(['1.0', '1.1', '1.2', '1.3']),
   analysisMode: z.enum(['fixture', 'reviewed-registry']),
   change: ApiChangeSchema,
   changeDigest: z.string().regex(/^[a-f0-9]{64}$/),
   status: z.enum(['potentially-affected', 'no-matched-usage', 'inconclusive']),
   scan: ScanResultSchema,
   impacts: z.array(ImpactFindingSchema),
+  impactGraph: ImpactGraphSchema.optional(),
   diagnostics: z.array(DiagnosticSchema),
   verification: z.strictObject({
     status: z.literal('not-run'),

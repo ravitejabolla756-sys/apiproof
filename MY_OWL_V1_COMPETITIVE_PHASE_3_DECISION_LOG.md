@@ -19,3 +19,9 @@ The public analyzer API exposes only the provider-backed comparison function. It
 TypeScript usage findings carry optional bounded function-level reachability evidence. Exported declarations and public/protected members of exported classes seed positive roots; explicit static references and callback/constructor relationships add edges. Module-level execution is not treated as a root until entrypoint selection is verified. Dynamic reflection/dispatch, CommonJS export assignments, incomplete snapshots, and graph limits force `UNKNOWN`; only a complete bounded graph with no path may produce `UNREACHABLE`.
 
 Reason: dead-code conclusions can suppress compatibility findings, so unresolved roots and dynamic behavior must remain inconclusive rather than being interpreted as dead code.
+
+## D4 — Bind API impact graphs to current analysis evidence
+
+The `1.3` impact response includes a deterministic graph for repository, dependency, usage, finding and change nodes. Its digest binds the scan input and canonical change digest. Graph completeness follows scan and matching completeness and is cleared whenever preprocessing or expansion reaches a bound. Oversized arrays are rejected before sorting/copying.
+
+Reason: a partial graph must not look like a complete impact explanation, and graph construction must remain bounded even before node expansion begins.

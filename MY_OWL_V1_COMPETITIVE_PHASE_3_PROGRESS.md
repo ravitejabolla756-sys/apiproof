@@ -27,10 +27,20 @@
 - Regression tests: **4 passed** (`tests/typescript-reachability.test.ts`), including exported roots, local helper paths, nested unused functions, callbacks, private constructors, `#private`, dynamic dispatch, partial snapshots, and unknown module entrypoints. Combined COMP-17/18 focused suite: **29 passed**. Analyzer/shared TypeScript: **PASS**. Targeted ESLint: **PASS**. `git diff --check`: **PASS**.
 - Independent reviewer confirmed the nested-export, callback, and private-constructor fixes; no high-severity issue surfaced.
 
+## COMP-19 — API impact graph
+
+- `ApiProof.impact()` now emits a versioned `1.3` impact graph linking repository input, declared dependencies, static usages, matched findings, and the affected API change.
+- Graph node IDs bind kind and identity; graph input digest binds source scan digest and canonical change digest. Output includes deterministic bounded nodes/edges, source locations, and reachability status without source snippets.
+- Graph completeness becomes false for incomplete source coverage, insufficient matching evidence, or any graph limit. Oversized input arrays are rejected before sorting/copying; node and edge limits also stop expansion.
+- Endpoint semantics are explicit: `PRODUCES_FINDING` (change to impact), `AFFECTS_USAGE` (change to usage), and `MATCHES_CHANGE` (impact to usage).
+- Focused tests: **34 passed** across `tests/impact-graph.test.ts`, `tests/impact.test.ts`, and `tests/cli.test.ts`; they cover deterministic graph construction, endpoint kinds, partial evidence, invalid impact references, node/edge/impact limits, and CLI schema compatibility. Core/shared typecheck and targeted ESLint: **PASS**. Independent review confirmed all findings addressed.
+
 ## Remaining phase work
 
-- COMP-18 reachability analysis: locally implemented and verified; commit pending.
-- COMP-19 API impact graph: not started.
+- COMP-17 OpenAPI comparison: locally committed and reviewer-verified.
+- COMP-18 reachability analysis: locally committed and reviewer-verified.
+- COMP-19 API impact graph: locally implemented and reviewer-verified; final validation pending before commit.
+- COMP-20 incremental scanning: in progress; closing new-file invalidation gaps in the existing planner.
 - COMP-20 incremental scanning: not started.
 - COMP-21 custom provider monitoring: not started.
 - COMP-22 monorepo intelligence: not started.

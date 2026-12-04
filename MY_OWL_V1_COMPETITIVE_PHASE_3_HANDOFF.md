@@ -6,9 +6,9 @@ The isolated `codex/v1-competitive-phase-3` worktree is based on Phase 2 checkpo
 
 ## Immediate next steps
 
-1. Integrate the independent COMP-17 review findings and commit the validated change locally.
-2. COMP-18 now attaches bounded static reachability evidence to TypeScript usage findings, preserving UNKNOWN for incomplete or dynamic cases. Four focused tests pass; commit is pending.
-3. Commit COMP-18 after final diff review, then continue COMP-19 through COMP-24 with separate tests and commits.
+1. COMP-17 (`0e606c644181d9571880d8b56809278f0e8ae9b8`) and COMP-18 (`66a912d2`) are committed locally.
+2. COMP-19 adds the bounded graph to the versioned `ApiProof.impact()` response; 34 focused tests pass. The independent reviewer confirmed the input bounds, reference integrity and edge semantics. Run final validation and commit locally.
+3. COMP-20 is in progress, fixing source-file invalidation when a changed/new file has no baseline usage nodes. Then continue COMP-21 through COMP-24 with separate tests and commits.
 
 ## Security and release boundary
 
