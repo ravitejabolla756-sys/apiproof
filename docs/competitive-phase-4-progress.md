@@ -47,8 +47,6 @@
 
 ## Remaining Phase 4 tasks
 
-- COMP-26 read-only MCP server.
-- COMP-27 private and offline repository scanning integration.
 - COMP-28 VS Code extension.
 - COMP-29 versioned compatibility intelligence API.
 - COMP-30 repository compatibility policies.
@@ -56,3 +54,9 @@
 - COMP-32 shared compatibility engine integration across developer interfaces.
 
 No push, deployment, production database access, migration, live GitHub write, external AI processing, marketplace publication, or billing activation has occurred.
+
+### COMP-27 — Private and offline repository scanning
+
+- The CLI and MCP both use the same bounded local snapshot reader and deterministic productization engine; source is read locally and is not returned, uploaded, or sent to external AI.
+- The scanner requires a clean commit-bound Git repository, avoids executing package scripts or repository source, rejects symlink following, and reports unclassified paths/limits as incomplete.
+- Validation: snapshot privacy suite passed **5/5**, including the committed-source fixture containing executable top-level file-writing code (marker was not created) and an assertion of zero `fetch` calls. The analysis completed against a clean local snapshot; the MCP protocol suite had passed **1/1** in the preceding focused run.

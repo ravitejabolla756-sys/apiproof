@@ -1,9 +1,10 @@
 import { execFile as execFileCallback } from 'node:child_process';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { scanLocalCompatibility } from '../apps/cli/src/local-compatibility.js';
 import { loadLocalRepositorySnapshot } from '../apps/cli/src/local-snapshot.js';
 import { root } from './helpers.js';
 
@@ -62,5 +63,24 @@ describe('CLI local repository snapshots', () => {
     expect(result.status).toBe('COMPATIBILITY_SCAN_COMPLETED');
     expect(result.source.commitSha).toMatch(/^[a-f0-9]{40}$/);
     expect(result.analysis.privacy).toEqual({ externalAiRequired: false, rawSourceExternalTransmission: false, authoritativeDecision: 'deterministic-reviewed-registry' });
+  }, 30_000);
+
+  it('keeps private local analysis offline and never executes repository source', async () => {
+    const repositoryPath = await repository();
+    const marker = path.join(os.tmpdir(), `my-owl-scan-execution-${process.pid}-${Date.now()}`);
+    await writeFile(path.join(repositoryPath, 'client.ts'), `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(marker)}, 'executed');\n`);
+    await execFile('git', ['-C', repositoryPath, 'add', '.'], { windowsHide: true });
+    await execFile('git', ['-C', repositoryPath, 'commit', '-m', 'static source fixture'], { windowsHide: true });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    try {
+      const result = await scanLocalCompatibility(repositoryPath);
+      expect(result.source.complete).toBe(true);
+      expect(result.status).toBe('COMPATIBILITY_SCAN_COMPLETED');
+      expect(fetchSpy).not.toHaveBeenCalled();
+      await expect(access(marker)).rejects.toThrow();
+    } finally {
+      fetchSpy.mockRestore();
+      await rm(marker, { force: true });
+    }
   }, 30_000);
 });
