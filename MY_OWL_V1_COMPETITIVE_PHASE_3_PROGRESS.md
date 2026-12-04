@@ -44,12 +44,12 @@
 - COMP-21 custom provider monitoring: committed as `6ce9cfb2`; focused validation and independent security review passed.
 - COMP-22 monorepo intelligence: implemented and validated; see checkpoint below.
 - COMP-23 analysis performance: implemented and validated; see checkpoint below.
-- COMP-24 advanced intelligence integration: integrated completeness-aware multi-language source collection, productization and persisted workspace graphs. Focused regressions pass; final commit pending. Migration verification still fails closed when general TypeScript analysis caveats prevent proving recipe scope.
+- COMP-24 advanced intelligence integration: integrated completeness-aware multi-language source collection, productization and persisted workspace graphs. Focused regressions pass; locally committed as `0aecec416f10d746472390d4f260b91c3fcdf447`. Migration verification still fails closed when general TypeScript analysis caveats prevent proving recipe scope.
 
 ## Carried Phase 2 blockers
 
 - Trusted PostgreSQL worker tenant operations require narrow DB-owned job/lease-bound operations and authoritative migration history for unresolved IDs 024–027. The security review recommends against a generic worker-selected tenant context. No worker authorization bypass, database mutation, migration registration, or production access occurred.
-- The most recent full Phase 2 regression run did not emit aggregate counts because Vitest remained alive after test files completed. File-level results and the later focused fixture correction are in the Phase 2 progress report.
+- The Phase 2 worktree now has a complete full-suite result: 213 files passed, 3 skipped; 1,653 tests passed, 16 skipped, 19 todo, zero failed. See the Phase 2 progress report.
 - Production remains **NO-GO**.
 
 ## COMP-24 — Advanced intelligence integration checkpoint — 2026-12-04

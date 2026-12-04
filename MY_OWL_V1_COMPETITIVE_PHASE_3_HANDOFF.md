@@ -2,13 +2,13 @@
 
 ## Current work
 
-The isolated `codex/v1-competitive-phase-3` worktree is based on Phase 2 checkpoint `d26e5ce54f500c792eaacc14f5c3b142630783fe`. COMP-17 through COMP-21 are locally committed. COMP-21 custom provider monitoring is committed as `6ce9cfb2`; its 43 focused tests, workspace typecheck, targeted lint, and security review passed. COMP-22 adds bounded, fail-closed package discovery for npm, Go, and Python manifests with internal workspace edges; 14 focused tests, workspace typecheck, targeted lint, and independent review passed. Its local commit is the immediate next action. See the progress report for exact evidence and supported-format limits.
+The isolated `codex/v1-competitive-phase-3` worktree is based on Phase 2 checkpoint `d26e5ce54f500c792eaacc14f5c3b142630783fe`. COMP-17 through COMP-24 are locally implemented and committed. COMP-21 custom provider monitoring is committed as `6ce9cfb2`; COMP-22 monorepo discovery, COMP-23 graph-index optimization, and COMP-24 advanced intelligence integration each have focused test, workspace typecheck, targeted lint, and independent review evidence. COMP-24 is committed as `0aecec416f10d746472390d4f260b91c3fcdf447`. See the progress report for exact evidence and supported-format limits.
 
 ## Immediate next steps
 
-1. Commit the reviewed COMP-22 source, tests, and progress updates locally.
-2. Commit the reviewed COMP-23 graph-index optimization locally.
-3. Continue COMP-24 advanced intelligence integration as a separate implementation/test/commit checkpoint.
+1. Continue Phase 3 follow-up from the verified COMP-24 checkpoint under the existing master goal.
+2. Keep migration verification fail-closed until recipe-scoped analysis can rule out affected operations across supported source scope.
+3. Continue Phase 2 trusted PostgreSQL worker-context work when authoritative migration history and approved disposable database evidence are available.
 
 ## Security and release boundary
 
@@ -30,6 +30,6 @@ The monitor accepts only operator-registered custom sources with an exact hostna
 
 Default incremental planning now builds its index from the already validated graph and skips a redundant digest assertion. Caller-supplied indexes still receive full repository/SHA/digest validation. Focused tests passed 11/11; shared typecheck, targeted lint, diff check, and independent review passed.
 
-## COMP-24 integration checkpoint — 2026-12-04
+## COMP-24 integration checkpoint — 2026-12-04 — COMMITTED as `0aecec416f10d746472390d4f260b91c3fcdf447`
 
-COMP-24 source changes are local and not yet committed. The integration now carries Git tree completeness into productization and monorepo discovery, collects supported-language source and dependency manifests, and persists bounded workspace graphs. In-memory TypeScript analysis now retains sanitized package manifests and lockfiles, and dynamic recipe IDs accept parser-generated underscore identifiers under a path-safe schema. Focused tests passed 63/63 across eight files; workspace typecheck, targeted lint, and diff check passed. The full provider pipeline confirms incomplete recipe-scope evidence prevents proposal creation and causes zero GitHub write calls. The verifier's existing fail-closed static-analysis limitation remains: supported-scope proof is needed before complete snapshots can authorize migration verification. Do not change this guard without an auditable scope-specific completeness proof. No push, deployment, live provider operation, or external AI processing occurred.
+The integration carries Git tree completeness into productization and monorepo discovery, collects supported-language source and dependency manifests, and persists bounded workspace graphs. In-memory TypeScript analysis retains sanitized package manifests and lockfiles, and dynamic recipe IDs accept parser-generated underscore identifiers under a path-safe schema. Focused tests passed 63/63 across eight files; workspace typecheck, targeted lint, and diff check passed. The full provider pipeline confirms incomplete recipe-scope evidence prevents proposal creation and causes zero GitHub write calls. The verifier's existing fail-closed static-analysis limitation remains: supported-scope proof is needed before complete snapshots can authorize migration verification. Do not change this guard without an auditable scope-specific completeness proof. No push, deployment, live provider operation, or external AI processing occurred. The Phase 3 worktree is clean at the commit recorded above.
