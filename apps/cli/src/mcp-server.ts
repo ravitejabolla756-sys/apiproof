@@ -69,6 +69,8 @@ function toToolResult(result: Awaited<ReturnType<typeof scanLocalCompatibility>>
       })),
       compatibilityResults,
       omittedCompatibilityResultCount: Math.max(0, analysis.compatibilityResults.length - MAX_REPORTED_RESULTS),
+      analysisComplete: analysis.analysisComplete,
+      ...(analysis.policyEvaluation ? { policyEvaluation: analysis.policyEvaluation } : {}),
       metrics: analysis.metrics,
       privacy: analysis.privacy,
     },
@@ -100,6 +102,8 @@ function serializeToolResult(result: Awaited<ReturnType<typeof scanLocalCompatib
       providers: payload.analysis.providers.map(({ providerId, packageName, declaredVersion, resolvedVersion }) => ({ providerId, packageName, declaredVersion, resolvedVersion })),
       compatibilityResults: payload.analysis.compatibilityResults.map(({ providerId, changeId, status, severity, reasonCodes }) => ({ providerId, changeId, status, severity, reasonCodes: reasonCodes.slice(0, 5) })),
       omittedCompatibilityResultCount: payload.analysis.omittedCompatibilityResultCount,
+      analysisComplete: payload.analysis.analysisComplete,
+      ...('policyEvaluation' in payload.analysis ? { policyEvaluation: payload.analysis.policyEvaluation } : {}),
       metrics: payload.analysis.metrics,
       privacy: payload.analysis.privacy,
     },
@@ -112,7 +116,7 @@ function serializeToolResult(result: Awaited<ReturnType<typeof scanLocalCompatib
   return JSON.stringify({
     status: payload.status,
     source: { commitSha: payload.source.commitSha, discoveredFileCount: payload.source.discoveredFileCount, analyzedInputFileCount: payload.source.analyzedInputFileCount, limitationCount: payload.source.limitationCount },
-    analysis: { providerCount: payload.analysis.providers.length, compatibilityResultCount: payload.analysis.compatibilityResults.length, metrics: payload.analysis.metrics, privacy: payload.analysis.privacy },
+    analysis: { providerCount: payload.analysis.providers.length, compatibilityResultCount: payload.analysis.compatibilityResults.length, analysisComplete: payload.analysis.analysisComplete, ...('policyEvaluation' in payload.analysis ? { policyEvaluation: payload.analysis.policyEvaluation } : {}), metrics: payload.analysis.metrics, privacy: payload.analysis.privacy },
     responseTruncated: true,
     notices: payload.notices,
   });

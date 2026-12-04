@@ -23,6 +23,7 @@ import { takeRepositoryCompatibilityPolicy } from '@apiproof/shared';
 import { StripeProvider, TwilioProvider, DISCOVERY_PROVIDER_REGISTRY } from '@apiproof/providers';
 import type { ApiProvider } from '@apiproof/core';
 import type { NormalizedUsageIR, ScanResult } from '@apiproof/shared';
+import type { RepositoryPolicyEvaluation } from '@apiproof/shared';
 import { loadActiveProductionRegistry, loadProviderRegistry } from './registry-utils.js';
 import { ensureScanWorkerSchema, failScan, markScanWorkerJobFailed, revertScanWorkerJobToPending, SCAN_WORKER_MAX_ATTEMPTS, withSqliteClaimLock } from './scan-worker-state.js';
 import { logger } from './logger.js';
@@ -57,6 +58,8 @@ export interface ScanWorkerJobResult {
   status: 'completed' | 'failed' | 'skipped';
   scanId?: string;
   findingsCount?: number;
+  analysisComplete?: boolean;
+  policyEvaluation?: RepositoryPolicyEvaluation | null;
   error?: string;
 }
 
@@ -532,6 +535,7 @@ async function executeJob(job: PendingScanRequest): Promise<ScanWorkerJobResult>
       status: 'completed',
       scanId,
       findingsCount: collectedFindings.length,
+      ...(productization ? { analysisComplete: productization.analysisComplete, policyEvaluation: productization.policyEvaluation ?? null } : {}),
     };
   } catch (error) {
     const errorCode = safeFailureCode(error, 'SCAN_EXECUTION_FAILED');

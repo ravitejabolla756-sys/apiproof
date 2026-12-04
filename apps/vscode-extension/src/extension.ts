@@ -78,6 +78,10 @@ export function activate(context: vscode.ExtensionContext): void {
       const sha = report.source.commitSha ?? 'unknown';
       output.appendLine(`Commit: ${sha}`);
       output.appendLine(`Analyzed files: ${report.analysis?.metrics.analyzedFiles ?? 0}; findings: ${findings.length}; mapped diagnostics: ${mapped.length}`);
+      if (report.analysis?.policyEvaluation) {
+        const policy = report.analysis.policyEvaluation;
+        output.appendLine(`Repository policy: ${policy.status}; blockers: ${policy.blockingReasons.join(', ') || 'none'}; blocking findings: ${policy.blockingFindings}; review required: ${policy.reviewRequired}; missing providers: ${policy.missingProviders.join(', ') || 'none'}`);
+      }
       for (const finding of findings) {
         const location = finding.exactFile && finding.exactLine ? `${finding.exactFile}:${finding.exactLine}` : 'location unavailable';
         output.appendLine(`${finding.status} [${finding.changeId}] ${finding.changeTitle} — ${location}`);
@@ -86,6 +90,8 @@ export function activate(context: vscode.ExtensionContext): void {
         output.appendLine(`Incomplete snapshot: ${report.source.limitationCount ?? 0} limitation(s)`);
         for (const limitation of report.source.limitations ?? []) output.appendLine(`Limitation: ${limitation}`);
         await vscode.window.showWarningMessage('APIProof scan is incomplete. Results are provisional; review the output limitations.');
+      } else if (report.analysis?.policyEvaluation?.status === 'FAIL') {
+        await vscode.window.showWarningMessage('APIProof repository compatibility policy failed. See the output for required providers and blocking evidence.');
       } else if (findings.length === 0) {
         await vscode.window.showInformationMessage('APIProof found no reviewed compatibility issues in the analyzed snapshot.');
       } else {

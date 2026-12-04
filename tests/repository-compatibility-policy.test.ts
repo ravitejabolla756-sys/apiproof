@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { runProductizationScan } from '@apiproof/analyzers';
 import { evaluateRepositoryCompatibilityPolicy, RepositoryCompatibilityPolicySchema } from '@apiproof/shared';
+import { boundedProductizationProjection, parseBoundedProductizationProjection } from '../apps/web/src/lib/server/productization-persistence.js';
 
 describe('repository compatibility policy', () => {
   const policy = RepositoryCompatibilityPolicySchema.parse({
@@ -45,5 +47,20 @@ describe('repository compatibility policy', () => {
     expect(() => RepositoryCompatibilityPolicySchema.parse({ schemaVersion: 1, requiredProviders: ['stripe', 'stripe'], blockOnSeverity: [] })).toThrow();
     expect(() => RepositoryCompatibilityPolicySchema.parse({ schemaVersion: 1, ignored: true })).toThrow();
     expect(() => RepositoryCompatibilityPolicySchema.parse({ schemaVersion: 2 })).toThrow();
+  });
+
+  it('preserves policy result and completeness in the bounded customer scan projection', async () => {
+    const scan = await runProductizationScan({
+      repositoryId: 'policy-projection-fixture',
+      baselineSha: 'a'.repeat(40),
+      scanId: 'policy-projection-scan',
+      files: { 'package.json': '{"dependencies":{"stripe":"^12.0.0"}}' },
+      snapshotComplete: false,
+      policy,
+    });
+    const projection = boundedProductizationProjection(scan);
+    expect(projection.analysisComplete).toBe(false);
+    expect(projection.policyEvaluation).toMatchObject({ status: 'FAIL', blockingReasons: expect.arrayContaining(['ANALYSIS_INCOMPLETE']) });
+    expect(parseBoundedProductizationProjection({ productization: projection })).toMatchObject({ analysisComplete: false, policyEvaluation: { status: 'FAIL' } });
   });
 });

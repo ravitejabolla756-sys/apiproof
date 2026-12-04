@@ -13,6 +13,7 @@ import { formatPatch } from './patch-format.js';
 import { formatVerification } from './verification-format.js';
 import { formatContract } from './contract-format.js';
 import { scanLocalCompatibility } from './local-compatibility.js';
+import { exportCompatibilityScan, type CompatibilityExportFormat } from './compatibility-export.js';
 
 const toolRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const help = `APIProof — offline compatibility analysis, planning, contracts and review-gated GitHub proposals
@@ -20,6 +21,7 @@ const help = `APIProof — offline compatibility analysis, planning, contracts a
 Usage:
   apiproof scan <repository-path> [--provider <stripe|twilio>] [--json]
   apiproof compat-scan <clean-git-repository> [--json]
+  apiproof compat-export <clean-git-repository> --format <json|markdown|sarif|csv>
   apiproof impact <repository-path> --change <change.json> [--provider <stripe|twilio>] [--json]
   apiproof impact <repository-path> --change-id <registry-id> [--provider <stripe|twilio>] [--json]
   apiproof plan <repository-path> --change-id <registry-id> [--provider <stripe|twilio>] [--json]
@@ -39,6 +41,7 @@ Usage:
 
 Options:
   --json                       Emit one JSON object (including errors)
+  --format                     Export format for compat-export
   --confirm-controlled-write   Explicit confirmation for one-shot controlled migration write
   --provider                   Provider to analyze: stripe | twilio (default: stripe)
   compat-scan                  Offline multi-provider, multi-language shared-engine scan; requires a clean Git worktree
@@ -66,14 +69,25 @@ async function main(): Promise<void> {
     try {
       parsed = parseArgs({ args, allowPositionals: true, strict: true,
         options: { json: { type: 'boolean' }, 'confirm-controlled-write': { type: 'boolean' }, provider: { type: 'string' }, change: { type: 'string' }, 'change-id': { type: 'string' }, 'with-model': { type: 'boolean' },
-          registry: { type: 'string' }, corpus: { type: 'string' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' } } });
+          registry: { type: 'string' }, corpus: { type: 'string' }, format: { type: 'string' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' } } });
     } catch { throw new AnalysisError('INVALID_ARGUMENTS', 'Invalid arguments. Run apiproof --help for usage.'); }
     json = parsed.values.json ?? false;
     if (parsed.values.help) { process.stdout.write(json ? `${JSON.stringify({ help })}\n` : `${help}\n`); return; }
     if (parsed.values.version) { process.stdout.write(`${json ? JSON.stringify({ version: TOOL_VERSION }) : TOOL_VERSION}\n`); return; }
     const [command, repository] = parsed.positionals;
+    if (command === 'compat-export') {
+      const format = parsed.values.format;
+      if (parsed.positionals.length !== 2 || !repository || !format || !['json', 'markdown', 'sarif', 'csv'].includes(format)
+        || parsed.values.json || parsed.values.provider || parsed.values.change || parsed.values['change-id'] || parsed.values.registry || parsed.values.corpus || parsed.values['with-model'] || parsed.values['confirm-controlled-write']) {
+        throw new AnalysisError('INVALID_ARGUMENTS', 'Use compat-export <clean-git-repository> --format <json|markdown|sarif|csv>.');
+      }
+      const result = await scanLocalCompatibility(repository);
+      process.stdout.write(`${exportCompatibilityScan(result, format as CompatibilityExportFormat)}\n`);
+      if (!result.source.complete || !result.analysis.analysisComplete || result.analysis.policyEvaluation?.status === 'FAIL') process.exitCode = 1;
+      return;
+    }
     if (command === 'compat-scan') {
-      if (parsed.positionals.length !== 2 || !repository || parsed.values.provider || parsed.values.change || parsed.values['change-id'] || parsed.values.registry || parsed.values.corpus || parsed.values['with-model'] || parsed.values['confirm-controlled-write']) {
+      if (parsed.positionals.length !== 2 || !repository || parsed.values.provider || parsed.values.change || parsed.values['change-id'] || parsed.values.registry || parsed.values.corpus || parsed.values.format || parsed.values['with-model'] || parsed.values['confirm-controlled-write']) {
         throw new AnalysisError('INVALID_ARGUMENTS', 'Use compat-scan <clean-git-repository> [--json].');
       }
       const result = await scanLocalCompatibility(repository);

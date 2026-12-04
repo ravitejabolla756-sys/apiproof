@@ -6,7 +6,7 @@ import {
   type ApiProvider,
   type GitHubAppSourceControlProvider,
 } from '@apiproof/core';
-import type { NormalizedUsageIR, ScanResult } from '@apiproof/shared';
+import type { NormalizedUsageIR, RepositoryPolicyEvaluation, ScanResult } from '@apiproof/shared';
 import { getDatabase } from './db/index.js';
 import { withPostgresTenantContext } from './db/postgres-tenant-context.js';
 import { enqueueNewFindingNotifications } from './slack-notifications.js';
@@ -29,6 +29,8 @@ export interface ScanExecutionResult {
   filesAnalyzed: number;
   findingsCount: number;
   status: 'completed' | 'failed';
+  analysisComplete?: boolean;
+  policyEvaluation?: RepositoryPolicyEvaluation | null;
   providersDetected: string[];
   findings: Array<{
     id: string;
@@ -394,6 +396,7 @@ export async function runRepositoryScan(
       filesAnalyzed: totalFilesAnalyzed,
       findingsCount: collectedFindings.length,
       status: 'completed',
+      ...(productization ? { analysisComplete: productization.analysisComplete, policyEvaluation: productization.policyEvaluation ?? null } : {}),
       providersDetected: productization
         ? [...new Set([
             ...productization.discoveries.map((discovery) => discovery.providerId),

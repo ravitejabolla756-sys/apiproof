@@ -43,12 +43,11 @@
 - The server advertises one tool only: `compat_scan`. It shares the CLI's exact clean-Git-HEAD snapshot and `runProductizationScan` path, with explicit read-only, idempotent, closed-world annotations.
 - The tool executes no repository code, performs no network/GitHub/database/migration operations, returns no source contents, and caps paths, usages, limitations and compatibility results in a 512 KiB response budget. Dirty repositories fail with a safe structured error.
 - Focused validation: CLI package typecheck and build passed; MCP protocol and CLI snapshot tests passed **5/5**. The protocol test performs initialize, tool listing and real stdio tool calls, verifies only one read-only tool is listed, checks the returned SHA against `git rev-parse HEAD`, verifies the 512 KiB cap, and confirms dirty-source errors do not expose source.
-- Full Phase 4 integrated regression, root typecheck, lint and production build remain required before the handoff.
+- Phase 4 closure validation is recorded below; full Next.js build remains blocked by unavailable Google Fonts network access.
 
-## Remaining Phase 4 tasks
+## Phase 4 tasks completed locally
 
-- COMP-31 JSON, Markdown, SARIF and CSV exports.
-- COMP-32 shared compatibility engine integration across developer interfaces.
+- COMP-25 through COMP-32 have local implementations. Final COMP-31/32 source and handoff updates are in the current worktree commit.
 
 ### COMP-30 — Repository compatibility policies
 
@@ -57,7 +56,21 @@
 - Local CLI scans bind the policy file to the clean Git commit, enforce a 16 KiB limit, and mark invalid, uncommitted or otherwise unclassified hidden configuration incomplete. The GitHub reader fetches only the exact policy path; other hidden paths remain excluded.
 - Added policy format and behavior documentation. No database migration, external call, repository write, or tenant-policy change was introduced.
 - Validation: policy contract, local snapshot/CLI and remote retrieval suites passed **18/18**; shared, analyzer, CLI and web TypeScript checks passed.
-- VS Code and MCP display/policy exit behavior still needs integrated validation under COMP-32; the worker returns the shared scan result unchanged.
+- CLI, MCP, VS Code, synchronous web scan and async worker consume the same shared policy-aware productization result. Findings remain visible; policy failures are separate from scan completeness.
+
+### COMP-31 — JSON, Markdown, SARIF and CSV exports
+
+- Added `apiproof compat-export <clean-repository> --format <json|markdown|sarif|csv>`; all formats serialize one commit-bound shared-engine result and include completeness/policy evidence where supported.
+- JSON preserves structured results; Markdown escapes untrusted content; SARIF 2.1.0 emits affected/review-required findings and source locations; CSV covers every compatibility result and escapes spreadsheet formula prefixes.
+- Every output has a 10 MiB limit, omits repository source and snippets, and preserves a nonzero exit for incomplete analysis or a failed policy.
+- Documentation: `docs/compatibility-exports.md`. Formatter and CLI integration tests pass, including SARIF 2.1.0 output and source-free structured/Markdown output.
+
+### COMP-32 — Shared engine integration
+
+- The shared policy/completeness result is returned by CLI and MCP, surfaced in the VS Code output channel, returned by synchronous scan calls and persisted in the bounded async worker projection.
+- Focused CLI/MCP/VS Code integration tests pass. Full regression: **226 files passed, 3 skipped; 1,735 passed, 16 skipped, 19 todo, zero failures**.
+- Root `pnpm typecheck` and `pnpm lint` pass; the VS Code extension bundle passes.
+- Root `pnpm build` compiles shared/core/providers/analyzers/CLI, then Next.js fails at `next/font` because network access cannot resolve `fonts.googleapis.com` for Inter, JetBrains Mono and Newsreader. The default `.next-release` attempt also hit Windows `EPERM`; isolated `NEXT_DIST_DIR=.next-phase4` removed the directory error but confirmed the independent font-network blocker.
 
 No push, deployment, production database access, migration, live GitHub write, external AI processing, marketplace publication, or billing activation has occurred.
 

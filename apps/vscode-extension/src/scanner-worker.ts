@@ -91,7 +91,12 @@ async function main(): Promise<void> {
         limitationCount: result.source.limitations.length + Number(findingLimitReached),
         limitations,
       },
-      analysis: { compatibilityResults: findings, metrics: { findings: result.analysis.metrics.findings, analyzedFiles: result.analysis.metrics.analyzedFiles } },
+      analysis: {
+        compatibilityResults: findings,
+        metrics: { findings: result.analysis.metrics.findings, analyzedFiles: result.analysis.metrics.analyzedFiles },
+        analysisComplete: result.analysis.analysisComplete,
+        ...(result.analysis.policyEvaluation ? { policyEvaluation: result.analysis.policyEvaluation } : {}),
+      },
     };
     process.stdout.write(`${serializeReport(report)}\n`);
   } catch (error) {

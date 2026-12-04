@@ -13,7 +13,7 @@ export async function scanLocalCompatibility(repositoryPath: string, scanIdPrefi
     ...(snapshot.policy ? { policy: snapshot.policy } : {}),
   });
   return {
-    status: snapshot.complete ? 'COMPATIBILITY_SCAN_COMPLETED' as const : 'COMPATIBILITY_SCAN_INCOMPLETE' as const,
+    status: snapshot.complete && analysis.analysisComplete ? 'COMPATIBILITY_SCAN_COMPLETED' as const : 'COMPATIBILITY_SCAN_INCOMPLETE' as const,
     source: {
       commitSha: snapshot.commitSha,
       cleanWorktreeRequired: true as const,

@@ -101,6 +101,8 @@ export function boundedProductizationProjection(scan: ProductizationScanResult):
   const projection = {
     schemaVersion: 2,
     baselineSha: scan.baselineSha,
+    analysisComplete: scan.analysisComplete,
+    ...(scan.policyEvaluation ? { policyEvaluation: scan.policyEvaluation } : {}),
     scanId: scan.scanId,
     timingsMs: { ...scan.timingsMs },
     metrics: { ...scan.metrics },

@@ -20,7 +20,12 @@ export interface EditorFinding {
 export interface EditorScanReport {
   status: 'COMPATIBILITY_SCAN_COMPLETED' | 'COMPATIBILITY_SCAN_INCOMPLETE' | 'SCAN_FAILED';
   source: { commitSha?: string; limitationCount?: number; limitations?: string[]; error?: { code: string; message: string } };
-  analysis?: { compatibilityResults: EditorFinding[]; metrics: { findings: number; analyzedFiles: number } };
+  analysis?: {
+    compatibilityResults: EditorFinding[];
+    metrics: { findings: number; analyzedFiles: number };
+    analysisComplete?: boolean;
+    policyEvaluation?: { status: 'PASS' | 'FAIL'; blockingReasons: string[]; blockingFindings: number; reviewRequired: number; missingProviders: string[] };
+  };
 }
 
 export interface EditorDiagnosticInput {
@@ -71,5 +76,8 @@ export function parseEditorScanReport(raw: string): EditorScanReport {
   if (report.status !== 'SCAN_FAILED' && (!report.analysis || !Array.isArray(report.analysis.compatibilityResults))) {
     throw new Error('Scanner returned an invalid analysis report.');
   }
+  const evaluation = report.analysis?.policyEvaluation;
+  if (evaluation && (!['PASS', 'FAIL'].includes(evaluation.status) || !Array.isArray(evaluation.blockingReasons) || !Array.isArray(evaluation.missingProviders)
+    || !Number.isInteger(evaluation.blockingFindings) || !Number.isInteger(evaluation.reviewRequired))) throw new Error('Scanner returned an invalid repository policy result.');
   return report as EditorScanReport;
 }

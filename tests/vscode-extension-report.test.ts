@@ -42,4 +42,19 @@ describe('VS Code compatibility report mapping', () => {
     const fallback = { ...finding, exactFile: null, exactLine: null };
     expect(createEditorDiagnosticInputs(path.resolve('fixture-workspace'), [fallback])[0]).toMatchObject({ line: 8, column: 4 });
   });
+
+  it('validates and preserves repository policy evaluation from the shared scan worker', () => {
+    const report = parseEditorScanReport(JSON.stringify({
+      status: 'COMPATIBILITY_SCAN_COMPLETED',
+      source: { commitSha: 'a'.repeat(40), limitationCount: 0, limitations: [] },
+      analysis: {
+        compatibilityResults: [],
+        metrics: { findings: 0, analyzedFiles: 3 },
+        analysisComplete: true,
+        policyEvaluation: { status: 'FAIL', policyDigest: 'b'.repeat(64), blockingReasons: ['REQUIRED_PROVIDER_MISSING'], blockingFindings: 0, reviewRequired: 0, missingProviders: ['stripe'] },
+      },
+    }));
+    expect(report.analysis?.policyEvaluation).toMatchObject({ status: 'FAIL', missingProviders: ['stripe'] });
+    expect(() => parseEditorScanReport(JSON.stringify({ ...report, analysis: { ...report.analysis, policyEvaluation: { status: 'UNKNOWN' } } }))).toThrow('invalid repository policy result');
+  });
 });

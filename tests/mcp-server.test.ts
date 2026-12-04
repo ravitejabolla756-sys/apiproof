@@ -1,6 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { execFile as execFileCallback } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -32,6 +32,8 @@ async function makeRepository(): Promise<{ path: string; commitSha: string }> {
   await execFile('git', ['-C', repositoryPath, 'config', 'user.name', 'APIProof MCP Test'], { windowsHide: true });
   await writeFile(path.join(repositoryPath, 'client.ts'), 'export const client = 1;\n');
   await writeFile(path.join(repositoryPath, 'package.json'), '{"name":"mcp-fixture"}\n');
+  await mkdir(path.join(repositoryPath, '.apiproof'), { recursive: true });
+  await writeFile(path.join(repositoryPath, '.apiproof', 'compatibility-policy.json'), '{"schemaVersion":1,"requiredProviders":["stripe"]}');
   await execFile('git', ['-C', repositoryPath, 'add', '.'], { windowsHide: true });
   await execFile('git', ['-C', repositoryPath, 'commit', '-m', 'MCP fixture'], { windowsHide: true });
   const { stdout } = await execFile('git', ['-C', repositoryPath, 'rev-parse', 'HEAD'], { windowsHide: true });
@@ -129,6 +131,7 @@ describe('read-only compatibility MCP server', () => {
     expect(result.status).toBe('COMPATIBILITY_SCAN_COMPLETED');
     expect(result.source.commitSha).toBe(repository.commitSha);
     expect(result.source.analyzedInputFileCount).toBeGreaterThan(0);
+    expect(result.analysis.policyEvaluation).toMatchObject({ status: 'FAIL', missingProviders: ['stripe'], blockingReasons: ['REQUIRED_PROVIDER_MISSING'] });
     expect(result.analysis.privacy).toEqual({ externalAiRequired: false, rawSourceExternalTransmission: false, authoritativeDecision: 'deterministic-reviewed-registry' });
     expect(JSON.stringify(result)).not.toContain('export const client = 1');
     expect(server.stderr()).toBe('');
