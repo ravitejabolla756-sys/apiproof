@@ -18,9 +18,18 @@
 - Regression tests: **13 passed** (`tests/openapi-contract-comparison.test.ts`), plus **12 passed** in `tests/github-live.test.ts`, including an exact-ref metadata lookup assertion. Analyzer and core TypeScript: **PASS**. Targeted ESLint: **PASS**. `git diff --check`: **PASS**.
 - Independent review findings were addressed: parameter serialization changes are surfaced as `UNKNOWN`; the public entry point uses provider reads pinned to each exact commit and validates returned path/blob evidence; and recursion/node-bound behavior has direct tests. Follow-up reviewer confirmed the provenance path and found no remaining critical issue.
 
+## COMP-18 — Static TypeScript reachability
+
+- Integrated bounded function-level reachability into every extracted TypeScript usage finding using `REACHABLE`, `UNREACHABLE`, or `UNKNOWN` with a reason code.
+- Builds a local call/reference graph with a 20,000-node cap. ESM exported functions, direct exported object callables, and public/protected methods of exported classes are roots. Direct local references, inline callbacks passed to calls, and explicit constructor calls create graph edges.
+- Private TypeScript members, ECMAScript `#private` members, and unused nested helpers are not exported roots. Module-level execution is not assumed because application entrypoint selection is not yet part of this analyzer.
+- Dynamic dispatch/reflection, CommonJS export assignment, incomplete snapshots, and reached graph limits prevent `UNREACHABLE` claims. This remains bounded static evidence, not runtime or whole-program proof.
+- Regression tests: **4 passed** (`tests/typescript-reachability.test.ts`), including exported roots, local helper paths, nested unused functions, callbacks, private constructors, `#private`, dynamic dispatch, partial snapshots, and unknown module entrypoints. Combined COMP-17/18 focused suite: **29 passed**. Analyzer/shared TypeScript: **PASS**. Targeted ESLint: **PASS**. `git diff --check`: **PASS**.
+- Independent reviewer confirmed the nested-export, callback, and private-constructor fixes; no high-severity issue surfaced.
+
 ## Remaining phase work
 
-- COMP-18 reachability analysis: not started.
+- COMP-18 reachability analysis: locally implemented and verified; commit pending.
 - COMP-19 API impact graph: not started.
 - COMP-20 incremental scanning: not started.
 - COMP-21 custom provider monitoring: not started.

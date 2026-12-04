@@ -7,8 +7,8 @@ The isolated `codex/v1-competitive-phase-3` worktree is based on Phase 2 checkpo
 ## Immediate next steps
 
 1. Integrate the independent COMP-17 review findings and commit the validated change locally.
-2. Implement COMP-18 reachability analysis using existing AST binding and control-flow evidence; preserve explicit inconclusive results when reachability cannot be proven.
-3. Continue COMP-19 through COMP-24 with separate tests and commits.
+2. COMP-18 now attaches bounded static reachability evidence to TypeScript usage findings, preserving UNKNOWN for incomplete or dynamic cases. Four focused tests pass; commit is pending.
+3. Commit COMP-18 after final diff review, then continue COMP-19 through COMP-24 with separate tests and commits.
 
 ## Security and release boundary
 

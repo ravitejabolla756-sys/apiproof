@@ -13,3 +13,9 @@ Every contract source supplies both the Git blob hash computed from its bytes an
 Reason: a valid commit-shaped string plus matching content hash alone does not prove that content existed at the claimed path/revision. Unmodeled or malformed input must not receive a complete compatibility result.
 
 The public analyzer API exposes only the provider-backed comparison function. It requests each revision via `readFileWithMetadata(path, commitSha)`, checks the returned repository identity and path, and passes the provider's blob SHA with returned bytes into the comparator. The GitHub implementation uses the Contents API `ref` parameter with the requested commit SHA and requires returned path, blob SHA, encoding and content metadata. Legacy `readFile` behavior remains intact for existing scan flows.
+
+## D3 — Keep reachability conservative when roots are unknown
+
+TypeScript usage findings carry optional bounded function-level reachability evidence. Exported declarations and public/protected members of exported classes seed positive roots; explicit static references and callback/constructor relationships add edges. Module-level execution is not treated as a root until entrypoint selection is verified. Dynamic reflection/dispatch, CommonJS export assignments, incomplete snapshots, and graph limits force `UNKNOWN`; only a complete bounded graph with no path may produce `UNREACHABLE`.
+
+Reason: dead-code conclusions can suppress compatibility findings, so unresolved roots and dynamic behavior must remain inconclusive rather than being interpreted as dead code.

@@ -82,6 +82,10 @@ export const UsageFindingSchema = z.strictObject({
     binding: LocationSchema,
     basis: z.enum(['import-binding', 'require-binding', 'type-annotation']),
   }),
+  reachability: z.strictObject({
+    status: z.enum(['REACHABLE', 'UNREACHABLE', 'UNKNOWN']),
+    reason: z.enum(['EXPORTED_ROOT', 'STATIC_CALL_PATH', 'NO_STATIC_PATH', 'MODULE_ENTRYPOINT_UNPROVEN', 'DYNAMIC_DISPATCH', 'ANALYSIS_INCOMPLETE', 'RESOURCE_LIMIT']),
+  }).optional(),
   confidence: z.number().min(0).max(1),
   /** A literal provider API version captured from a client configuration object. */
   apiVersion: z.string().min(1).max(100).optional(),

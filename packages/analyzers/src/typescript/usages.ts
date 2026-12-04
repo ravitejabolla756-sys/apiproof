@@ -10,6 +10,7 @@ import { location } from './locations.js';
 import { extractArguments } from './arguments.js';
 import { ResponseResolver } from './responses.js';
 import { memberSemantics } from './semantics.js';
+import { createTypeScriptReachability } from './reachability.js';
 
 function context(node: Node): UsageFinding['context'] {
   let functionName: string | null = null;
@@ -37,6 +38,7 @@ function isProviderModule(name: string, packageName: string): boolean {
 export function detectUsages(sources: SourceFile[], provider: ProviderDescriptor, snapshot: RepositorySnapshot): UsageFinding[] {
   const resolver = new BindingResolver(provider);
   const responses = new ResponseResolver(resolver);
+  const reachability = createTypeScriptReachability(sources, snapshot);
   const clientSymbol = provider.constructorExports.find((name) => name !== 'default') ?? provider.packageName;
   const nodes = sources.flatMap((source) => source.getDescendants());
   resolver.markWrites(nodes);
@@ -48,7 +50,8 @@ export function detectUsages(sources: SourceFile[], provider: ProviderDescriptor
     const id = createHash('sha256').update(JSON.stringify([provider.id, kind, symbol, loc])).digest('hex').slice(0, 24);
     usages.set(id, { id, provider: provider.id, kind, symbol, location: loc, context: context(node),
       evidence: { binding: location(binding.origin), basis: binding.basis }, confidence: Math.min(binding.basis === 'type-annotation' ? 0.85 : 0.95,
-        details.arguments?.some((argument) => argument.builders?.length) || details.response?.callbackLocation ? 0.9 : 0.95), ...details });
+        details.arguments?.some((argument) => argument.builders?.length) || details.response?.callbackLocation ? 0.9 : 0.95),
+      reachability: reachability(node), ...details });
   };
   for (const node of nodes) {
     if (Node.isImportDeclaration(node) && /^[@~]\//.test(node.getModuleSpecifierValue()) && !node.getModuleSpecifierSourceFile()) {
