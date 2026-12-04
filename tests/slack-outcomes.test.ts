@@ -93,7 +93,7 @@ describe('Durable authoritative Slack proposal outcomes', () => {
   });
 
   it('does not promote test-only contract proof to production EXECUTION_VERIFIED', async () => {
-    const fixture = await linkedSlackMigration(true);
+    const fixture = await linkedSlackMigration(true, 'CONTRACT_VERIFIED');
     vi.stubEnv('NODE_ENV', 'production');
     await expect(requireAuthoritativeSlackDraftPr(fixture.binding)).rejects.toThrow('SLACK_PROPOSAL_RECONCILIATION_REQUIRED');
   });

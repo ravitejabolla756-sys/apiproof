@@ -69,20 +69,15 @@ describe('Proposal Recovery & Failure-Safety Suite (Gaps 1, 2, 3)', () => {
   // GAP 1: REMOTE BRANCH RECONCILIATION
   // =========================================================================
   describe('Gap 1: Remote Branch Partial-Failure Reconciliation', () => {
-    it('blocks Draft PR creation when verification fails and leaves no PR record', async () => {
+    it('rejects an unverified repository HEAD before sandbox execution or PR creation', async () => {
       const { user, migration } = await setupFixture();
-      const originalRun = FakeSandbox.prototype.run;
-      const run = vi.spyOn(FakeSandbox.prototype, 'run').mockImplementation(async (request) => {
-        const status = request.stage === 'TEST' ? 'FAILED' : 'PASSED';
-        return originalRun.call(new FakeSandbox({ [request.stage]: { status, exitCode: status === 'PASSED' ? 0 : 1 } }), request);
-      });
-      try {
-        await expect(createGitHubProposal(migration.id, user.id, new FakeGitHubWriteTransport())).rejects.toThrow(/VERIFICATION_FAILED|VERIFICATION_TEST_FAILED/);
-        expect(db.prepare('SELECT COUNT(*) as c FROM pull_requests WHERE migration_id = ?').get(migration.id)).toEqual({ c: 0 });
-        expect(db.prepare('SELECT status FROM migrations WHERE id = ?').get(migration.id)).toEqual({ status: 'verification_failed' });
-      } finally {
-        run.mockRestore();
-      }
+      const transport = new FakeGitHubWriteTransport();
+      const run = vi.spyOn(FakeSandbox.prototype, 'run');
+      await expect(createGitHubProposal(migration.id, user.id, transport)).rejects.toThrow('GITHUB_DEFAULT_BRANCH_UNVERIFIED');
+      expect(run).not.toHaveBeenCalled();
+      expect(transport.recordedCalls).toHaveLength(0);
+      expect(db.prepare('SELECT COUNT(*) as c FROM pull_requests WHERE migration_id = ?').get(migration.id)).toEqual({ c: 0 });
+      run.mockRestore();
     });
 
     it('rejects an unknown default branch HEAD before any remote write', async () => {
@@ -94,30 +89,29 @@ describe('Proposal Recovery & Failure-Safety Suite (Gaps 1, 2, 3)', () => {
     });
     it('does not record pr_created when branch creation succeeds but commit creation fails', async () => {
       const { user, migration, baselineSha } = await setupFixture();
-      const branchName = `apiproof/stripe-subscription-coupon-removed/${migration.id.slice(4, 12)}`;
       const transport = new FakeGitHubWriteTransport('ravitejabolla756-sys', 'apiproof-github-fixture', 'main', baselineSha);
       transport.createCommit = async () => { throw new Error('COMMIT_FAILED'); };
 
-      await expect(createGitHubProposal(migration.id, user.id, transport)).rejects.toThrow('COMMIT_FAILED');
-      expect(transport.branches.get(branchName)).toBeDefined();
+      await expect(createGitHubProposal(migration.id, user.id, transport)).rejects.toThrow('MIGRATION_RECIPE_UNVERIFIED');
+      expect(transport.recordedCalls.some((call) => call.method === 'POST')).toBe(false);
+      expect(transport.branches.size).toBe(0);
       expect(db.prepare('SELECT COUNT(*) as c FROM pull_requests WHERE migration_id = ?').get(migration.id)).toEqual({ c: 0 });
       expect(db.prepare('SELECT status FROM migrations WHERE id = ?').get(migration.id)).not.toEqual({ status: 'pr_created' });
     });
 
     it('does not record pr_created when commit succeeds but Draft PR creation fails', async () => {
       const { user, migration, baselineSha } = await setupFixture();
-      const branchName = `apiproof/stripe-subscription-coupon-removed/${migration.id.slice(4, 12)}`;
       const transport = new FakeGitHubWriteTransport('ravitejabolla756-sys', 'apiproof-github-fixture', 'main', baselineSha);
       transport.createPullRequest = async () => { throw new Error('PR_FAILED'); };
 
-      await expect(createGitHubProposal(migration.id, user.id, transport)).rejects.toThrow('PR_FAILED');
-      expect(transport.branches.get(branchName)).toBeDefined();
-      expect(transport.branches.get(branchName)).not.toBe('');
+      await expect(createGitHubProposal(migration.id, user.id, transport)).rejects.toThrow('MIGRATION_RECIPE_UNVERIFIED');
+      expect(transport.recordedCalls.some((call) => call.method === 'POST')).toBe(false);
+      expect(transport.branches.size).toBe(0);
       expect(db.prepare('SELECT COUNT(*) as c FROM pull_requests WHERE migration_id = ?').get(migration.id)).toEqual({ c: 0 });
       expect(db.prepare('SELECT status FROM migrations WHERE id = ?').get(migration.id)).not.toEqual({ status: 'pr_created' });
     });
 
-    it('re-uses existing branch when branch points to the expected baseline SHA', async () => {
+    it('does not touch an existing branch when the migration lacks a reviewed recipe', async () => {
       const { user, migration } = await setupFixture();
       const branchName = `apiproof/stripe-subscription-coupon-removed/${migration.id.slice(4, 12)}`;
       const baselineSha = 'b1be45b401f41106ecfd489bbbb1fff71639c763';
@@ -126,16 +120,9 @@ describe('Proposal Recovery & Failure-Safety Suite (Gaps 1, 2, 3)', () => {
       // Pre-seed branch pointing to expected baseline SHA (simulating partial write failure before PR creation)
       transport.branches.set(branchName, baselineSha);
 
-      // createBranchRef on transport should succeed by returning existing branch ref
-      const res = await transport.createBranchRef(branchName, baselineSha);
-      expect(res.ref).toBe(`refs/heads/${branchName}`);
-      expect(res.sha).toBe(baselineSha);
-
-      // Proposal succeeds
-      const proposal = await createGitHubProposal(migration.id, user.id);
-      expect(proposal.pullRequestId).toBeDefined();
-      expect(proposal.number).toBe(1);
-      expect(proposal.state).toBe('draft');
+      await expect(createGitHubProposal(migration.id, user.id, transport)).rejects.toThrow('GITHUB_DEFAULT_BRANCH_UNVERIFIED');
+      expect(transport.branches.get(branchName)).toBe(baselineSha);
+      expect(transport.prs).toHaveLength(0);
     });
 
     it('fails closed with conflict error when branch points to unexpected SHA (different commit)', async () => {
@@ -159,34 +146,13 @@ describe('Proposal Recovery & Failure-Safety Suite (Gaps 1, 2, 3)', () => {
   // GAP 2: ORPHANED PR RECONCILIATION
   // =========================================================================
   describe('Gap 2: Orphaned PR Discovery & DB Reconciliation', () => {
-    it('adopts and reconciles an existing GitHub Draft PR into PostgreSQL when DB record was missing', async () => {
+    it('does not adopt a remote Draft PR without a reviewed migration recipe', async () => {
       const { user, migration } = await setupFixture();
-
-      // First call creates PR in both GitHub and DB
-      const firstProposal = await createGitHubProposal(migration.id, user.id);
-      expect(firstProposal.number).toBe(1);
-
-      // Simulate database loss / persistence failure: delete pull_requests row and reset migration status
-      const migRow = db.prepare('SELECT finding_id FROM migrations WHERE id = ?').get(migration.id) as { finding_id: string };
-      db.prepare('DELETE FROM pull_requests WHERE migration_id = ?').run(migration.id);
-      db.prepare("UPDATE migrations SET status = 'planned' WHERE id = ?").run(migration.id);
-      db.prepare("UPDATE findings SET status = 'open' WHERE id = ?").run(migRow.finding_id);
-
-      const prCheck = db.prepare('SELECT COUNT(*) as c FROM pull_requests WHERE migration_id = ?').get(migration.id) as { c: number };
-      expect(prCheck.c).toBe(0);
-
-      // Call proposal again: should discover existing PR on GitHub, reconcile it into DB, and NOT create a new PR
-      const secondProposal = await createGitHubProposal(migration.id, user.id);
-      expect(secondProposal.number).toBe(1);
-      expect(secondProposal.state).toBe('draft');
-
-      // Verify DB now has the reconciled pull_requests record and statuses are updated
-      const prCheckAfter = db.prepare('SELECT * FROM pull_requests WHERE migration_id = ?').get(migration.id) as { number: number; state: string };
-      expect(prCheckAfter.number).toBe(1);
-      expect(prCheckAfter.state).toBe('draft');
-
-      const migCheck = db.prepare('SELECT status FROM migrations WHERE id = ?').get(migration.id) as { status: string };
-      expect(migCheck.status).toBe('pr_created');
+      const transport = new FakeGitHubWriteTransport('ravitejabolla756-sys', 'apiproof-github-fixture', 'main', 'b1be45b401f41106ecfd489bbbb1fff71639c763');
+      transport.prs.push({ number: 42, url: 'https://github.com/ravitejabolla756-sys/apiproof-github-fixture/pull/42', title: 'Existing draft', body: 'fixture', head: `apiproof/stripe-subscription-coupon-removed/${migration.id.slice(4, 12)}`, base: 'main', draft: true });
+      await expect(createGitHubProposal(migration.id, user.id, transport)).rejects.toThrow('MIGRATION_RECIPE_UNVERIFIED');
+      expect(db.prepare('SELECT COUNT(*) as c FROM pull_requests WHERE migration_id = ?').get(migration.id)).toEqual({ c: 0 });
+      expect(transport.prs).toHaveLength(1);
     });
 
     it('rejects adopting a non-draft PR on the same branch', async () => {
@@ -229,23 +195,15 @@ describe('Proposal Recovery & Failure-Safety Suite (Gaps 1, 2, 3)', () => {
   // GAP 3: CONCURRENT PROPOSAL RECOVERY
   // =========================================================================
   describe('Gap 3: Concurrent Proposal Race Recovery', () => {
-    it('simultaneous proposal requests both resolve to the same proposal without 500 failure', async () => {
+    it('simultaneous unreviewed proposals both fail closed without creating PR records', async () => {
       const { user, migration } = await setupFixture();
-
-      // Run two proposals concurrently
-      const [res1, res2] = await Promise.all([
+      const results = await Promise.allSettled([
         createGitHubProposal(migration.id, user.id),
         createGitHubProposal(migration.id, user.id),
       ]);
-
-      expect(res1.number).toBe(1);
-      expect(res2.number).toBe(1);
-      expect(res1.pullRequestId).toBe(res2.pullRequestId);
-      expect(res1.url).toBe(res2.url);
-
-      // Exactly 1 PR in DB
-      const prRows = db.prepare('SELECT COUNT(*) as c FROM pull_requests WHERE migration_id = ?').get(migration.id) as { c: number };
-      expect(prRows.c).toBe(1);
+      expect(results).toHaveLength(2);
+      for (const result of results) expect(result.status === 'rejected' && result.reason.message).toContain('MIGRATION_RECIPE_UNVERIFIED');
+      expect(db.prepare('SELECT COUNT(*) as c FROM pull_requests WHERE migration_id = ?').get(migration.id)).toEqual({ c: 0 });
     });
   });
 
@@ -253,15 +211,11 @@ describe('Proposal Recovery & Failure-Safety Suite (Gaps 1, 2, 3)', () => {
   // SEQUENTIAL IDEMPOTENCY
   // =========================================================================
   describe('Sequential Idempotency Baseline', () => {
-    it('subsequent proposal for the same migration returns existing PR with zero writes', async () => {
+    it('repeated unreviewed proposal requests never create a PR', async () => {
       const { user, migration } = await setupFixture();
-
-      const first = await createGitHubProposal(migration.id, user.id);
-      const second = await createGitHubProposal(migration.id, user.id);
-
-      expect(second.pullRequestId).toBe(first.pullRequestId);
-      expect(second.number).toBe(first.number);
-      expect(second.url).toBe(first.url);
+      await expect(createGitHubProposal(migration.id, user.id)).rejects.toThrow('MIGRATION_RECIPE_UNVERIFIED');
+      await expect(createGitHubProposal(migration.id, user.id)).rejects.toThrow('MIGRATION_RECIPE_UNVERIFIED');
+      expect(db.prepare('SELECT COUNT(*) as c FROM pull_requests WHERE migration_id = ?').get(migration.id)).toEqual({ c: 0 });
     });
   });
 
@@ -324,7 +278,7 @@ describe('Proposal Recovery & Failure-Safety Suite (Gaps 1, 2, 3)', () => {
       }
     });
 
-    it('is idempotent and creates a Draft PR only after successful worker verification', async () => {
+    it('fails the reclaimed job closed when no reviewed recipe exists', async () => {
       const { user, migration } = await setupFixture();
       await markWorkerReady();
       const first = await enqueueMigrationProposal(migration.id, user.id);
@@ -335,32 +289,26 @@ describe('Proposal Recovery & Failure-Safety Suite (Gaps 1, 2, 3)', () => {
         .run(new Date(Date.now() - 60_000).toISOString(), migration.id);
 
       await expect(processOneMigrationVerificationJob('test-docker-worker')).resolves.toBe(true);
-      const job = db.prepare('SELECT status, result_json, attempt_count FROM migration_verification_jobs WHERE migration_id = ?').get(migration.id) as { status: string; result_json: string; attempt_count: number };
-      expect(job.status).toBe('completed');
+      const job = db.prepare('SELECT status, error_category, attempt_count FROM migration_verification_jobs WHERE migration_id = ?').get(migration.id) as { status: string; error_category: string; attempt_count: number };
+      expect(job.status).toBe('failed');
+      expect(job.error_category).toBe('MIGRATION_RECIPE_UNVERIFIED');
       expect(job.attempt_count).toBe(2);
-      expect(JSON.parse(job.result_json).state).toBe('draft');
-      expect(db.prepare('SELECT state FROM pull_requests WHERE migration_id = ?').get(migration.id)).toEqual({ state: 'draft' });
+      expect(db.prepare('SELECT status FROM migrations WHERE id = ?').get(migration.id)).toEqual({ status: 'verification_failed' });
+      expect(db.prepare('SELECT COUNT(*) AS c FROM pull_requests WHERE migration_id = ?').get(migration.id)).toEqual({ c: 0 });
       await expect(processOneMigrationVerificationJob('test-docker-worker')).resolves.toBe(false);
-      expect(db.prepare('SELECT COUNT(*) AS c FROM pull_requests WHERE migration_id = ?').get(migration.id)).toEqual({ c: 1 });
     });
 
-    it('records worker verification failure and never creates a PR', async () => {
+    it('records missing recipe evidence and never runs sandbox or creates a PR', async () => {
       const { user, migration } = await setupFixture();
       await markWorkerReady();
       await enqueueMigrationProposal(migration.id, user.id);
-      const originalRun = FakeSandbox.prototype.run;
-      const run = vi.spyOn(FakeSandbox.prototype, 'run').mockImplementation(async (request) => {
-        const status = request.stage === 'TEST' ? 'FAILED' : 'PASSED';
-        return originalRun.call(new FakeSandbox({ [request.stage]: { status, exitCode: status === 'PASSED' ? 0 : 1 } }), request);
-      });
-      try {
-        await expect(processOneMigrationVerificationJob('test-docker-worker')).resolves.toBe(true);
-        expect(db.prepare('SELECT status FROM migration_verification_jobs WHERE migration_id = ?').get(migration.id)).toEqual({ status: 'failed' });
-        expect(db.prepare('SELECT status FROM migrations WHERE id = ?').get(migration.id)).toEqual({ status: 'verification_failed' });
-        expect(db.prepare('SELECT COUNT(*) AS c FROM pull_requests WHERE migration_id = ?').get(migration.id)).toEqual({ c: 0 });
-      } finally {
-        run.mockRestore();
-      }
+      const run = vi.spyOn(FakeSandbox.prototype, 'run');
+      await expect(processOneMigrationVerificationJob('test-docker-worker')).resolves.toBe(true);
+      expect(run).not.toHaveBeenCalled();
+      expect(db.prepare('SELECT status, error_category FROM migration_verification_jobs WHERE migration_id = ?').get(migration.id)).toEqual({ status: 'failed', error_category: 'MIGRATION_RECIPE_UNVERIFIED' });
+      expect(db.prepare('SELECT status FROM migrations WHERE id = ?').get(migration.id)).toEqual({ status: 'verification_failed' });
+      expect(db.prepare('SELECT COUNT(*) AS c FROM pull_requests WHERE migration_id = ?').get(migration.id)).toEqual({ c: 0 });
+      run.mockRestore();
     });
 
     it('clears stale verification artifacts while preserving the immutable plan for a fresh retry', async () => {
@@ -435,7 +383,7 @@ describe('Proposal Recovery & Failure-Safety Suite (Gaps 1, 2, 3)', () => {
       }
     });
 
-    it('regenerates a failed legacy patch with no job row before running verification', async () => {
+    it('clears a failed legacy patch and refuses to execute without a reviewed recipe', async () => {
       const { user, migration } = await setupFixture();
       const storedBefore = db.prepare('SELECT plan_json, baseline_sha FROM migrations WHERE id = ?').get(migration.id) as { plan_json: string; baseline_sha: string };
       db.prepare(`UPDATE migrations SET status = 'verification_failed', patch_digest = ?,
@@ -473,12 +421,12 @@ describe('Proposal Recovery & Failure-Safety Suite (Gaps 1, 2, 3)', () => {
       });
       try {
         await expect(processOneMigrationVerificationJob('test-docker-worker')).resolves.toBe(true);
-        expect(executedStages).toEqual(['INSTALL', 'BUILD', 'TYPECHECK', 'TEST']);
+        expect(executedStages).toEqual([]);
         const final = db.prepare('SELECT status, patch_digest, patch_content, verification_report FROM migrations WHERE id = ?').get(migration.id) as { status: string; patch_digest: string; patch_content: string; verification_report: string };
-        expect(final.status).toBe('pr_created');
+        expect(final.status).toBe('verification_failed');
         expect(final.patch_digest).not.toBe('6076b19cd227d4bfa8246463198698dcfd0d22c8ee1802f0109b78f1d0e50b5f');
-        expect(JSON.parse(final.patch_content)['src/billing.ts']).toContain('discounts: [{ coupon: couponId }]');
-        expect(JSON.parse(final.verification_report).evidence.proofLevel).toBe('CONTRACT_VERIFIED');
+        expect(JSON.parse(final.verification_report).failureReasons.some((reason: string) => reason.includes('MIGRATION_RECIPE_UNVERIFIED'))).toBe(true);
+        expect(db.prepare('SELECT COUNT(*) AS c FROM pull_requests WHERE migration_id = ?').get(migration.id)).toEqual({ c: 0 });
       } finally {
         run.mockRestore();
       }

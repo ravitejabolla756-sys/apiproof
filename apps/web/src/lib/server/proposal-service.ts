@@ -130,57 +130,9 @@ export async function createGitHubProposal(
     };
   }
 
-  // 2. Apply the deterministic patch to the exact source snapshot and run execution verification.
-  const verified = await verifyMigrationForProposal({ migration: { ...rawMigration, baseline_sha: baselineSha }, finding: { ...finding, source_digest: finding.source_digest }, repo });
-  migration.patch_digest = verified.patchDigest;
-  migration.patch_content = JSON.stringify(verified.patchContent);
-
-  // 3. Validate Patch Scope (no .env, .github, etc.)
-  const patchScopeCheck = validatePatchScope(Object.keys(verified.patchContent), Object.keys(verified.patchContent));
-  if (!patchScopeCheck.valid) {
-    throw new Error(`Controlled write rejected by patch scope policy: ${patchScopeCheck.reason}`);
-  }
-
-  // 4. Construct the controlled write request from complete resulting files.
-  const branchName = formatCanonicalMigrationBranch(migration.change_id, migration.id);
-
-  const writeRequest: ControlledWriteRequest = {
-    repository: {
-      repositoryId: migration.github_repository_id,
-      owner: migration.repo_owner,
-      repository: migration.repo_name,
-      defaultBranch: migration.default_branch,
-    },
-    baseline: {
-      exactSha: baselineSha,
-    },
-    change: {
-      changeId: migration.change_id,
-    },
-    migration: {
-      planId: migration.plan_id,
-      patchDigest: verified.patchDigest,
-      allowedFiles: Object.keys(verified.patchContent),
-      patchContent: verified.patchContent,
-    },
-    branch: {
-      branchName,
-    },
-    verification: verified.evidence,
-  };
-
-  // 4. Validate through Core write contract
-  const validation = validateControlledWriteRequest(writeRequest, {
-    repositoryId: migration.github_repository_id,
-    owner: migration.repo_owner,
-    repository: migration.repo_name,
-  }, { requireExecutionEvidence: true });
-
-  if (!validation.valid) {
-    throw new Error(`Controlled write rejected by safety contract: ${validation.reason}`);
-  }
-
-  // 5. Select transport: custom transport only for local/test execution, or the live controlled GitHub transport.
+  // 2. Select transport and confirm repository state before spending resources on analysis.
+  // These calls are read-only. They also ensure stale/empty repositories get
+  // their specific safety error even when no migration recipe is available.
   const isProduction = process.env.NODE_ENV === 'production';
   const isLiveWrite = process.env.APIPROOF_ENABLE_LIVE_GITHUB_WRITE === 'true';
   let transport: GitHubControlledWriteTransport;
@@ -244,6 +196,46 @@ export async function createGitHubProposal(
   } else if (isProduction) {
     throw new Error('GITHUB_DEFAULT_BRANCH_UNVERIFIED: Live proposal transport cannot establish the exact repository HEAD.');
   }
+
+  // 3. Apply the deterministic patch to the exact source snapshot and run execution verification.
+  const verified = await verifyMigrationForProposal({ migration: { ...rawMigration, baseline_sha: baselineSha }, finding: { ...finding, source_digest: finding.source_digest }, repo });
+  migration.patch_digest = verified.patchDigest;
+  migration.patch_content = JSON.stringify(verified.patchContent);
+
+  // 4. Validate Patch Scope (no .env, .github, etc.)
+  const patchScopeCheck = validatePatchScope(Object.keys(verified.patchContent), Object.keys(verified.patchContent));
+  if (!patchScopeCheck.valid) {
+    throw new Error(`Controlled write rejected by patch scope policy: ${patchScopeCheck.reason}`);
+  }
+
+  // 5. Construct the controlled write request from complete resulting files.
+  const branchName = formatCanonicalMigrationBranch(migration.change_id, migration.id);
+
+  const writeRequest: ControlledWriteRequest = {
+    repository: {
+      repositoryId: migration.github_repository_id,
+      owner: migration.repo_owner,
+      repository: migration.repo_name,
+      defaultBranch: migration.default_branch,
+    },
+    baseline: { exactSha: baselineSha },
+    change: { changeId: migration.change_id },
+    migration: {
+      planId: migration.plan_id,
+      patchDigest: verified.patchDigest,
+      allowedFiles: Object.keys(verified.patchContent),
+      patchContent: verified.patchContent,
+    },
+    branch: { branchName },
+    verification: verified.evidence,
+  };
+
+  const validation = validateControlledWriteRequest(writeRequest, {
+    repositoryId: migration.github_repository_id,
+    owner: migration.repo_owner,
+    repository: migration.repo_name,
+  }, { requireExecutionEvidence: true });
+  if (!validation.valid) throw new Error(`Controlled write rejected by safety contract: ${validation.reason}`);
 
   const title = `fix(api): deterministic migration for ${migration.change_id}`;
   const prBody = `## MY OWL Deterministic Migration Proposal

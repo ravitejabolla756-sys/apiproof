@@ -531,8 +531,8 @@ describe('Phase 3A — Real GitHub App Onboarding', () => {
     expect(tampered.valid).toBe(false);
   });
 
-  // TEST S: Existing idempotent PR behavior remains enforced
-  it('TEST S: Existing idempotent PR behavior remains enforced', async () => {
+  // TEST S: Missing reviewed recipes cannot authorize a proposal or repeat attempt
+  it('TEST S: Unreviewed migration recipes remain blocked without duplicate records', async () => {
     process.env.APIPROOF_ENABLE_LIVE_GITHUB = 'true';
     const { user } = await createUserWithSession('idem@example.com', 'Pass12345!', 'Idem User');
     const ws = await getDefaultWorkspaceForUser(user.id);
@@ -550,21 +550,12 @@ describe('Phase 3A — Real GitHub App Onboarding', () => {
     const migration = await generateMigrationForFinding(finding.id, user.id);
     const migrationId = migration.id;
 
-    // First proposal creation
-    const res1 = await createGitHubProposal(migrationId, user.id);
-    expect(res1.state).toBe('draft');
-
-    // Second proposal creation for the same migration returns the existing PR
-    const res2 = await createGitHubProposal(migrationId, user.id);
-    expect(res2.pullRequestId).toBe(res1.pullRequestId);
-    expect(res2.number).toBe(res1.number);
-    expect(res2.url).toBe(res1.url);
-
-    // Verify only one PR was recorded in database
+    await expect(createGitHubProposal(migrationId, user.id)).rejects.toThrow('MIGRATION_RECIPE_UNVERIFIED');
+    await expect(createGitHubProposal(migrationId, user.id)).rejects.toThrow('MIGRATION_RECIPE_UNVERIFIED');
     const prRows = await dbAdapter.query<{ id: string }>(`
       SELECT id FROM pull_requests WHERE migration_id = ?
     `, [migrationId]);
-    expect(prRows.length).toBe(1);
+    expect(prRows.length).toBe(0);
   });
 
   // TEST T: Pagination works for installations with more than one GitHub API page

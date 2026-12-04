@@ -132,7 +132,7 @@ describe('Proposal Baseline SHA & Consistency Safety Suite', () => {
   // =========================================================================
   // Requirement 10b: Proposal uses the exact scan baseline SHA
   // =========================================================================
-  it('10b: Proposal uses the exact scan baseline SHA throughout evidence and branch creation', async () => {
+  it('10b: Preserves the exact scan SHA but requires a reviewed recipe before any branch write', async () => {
     const user = createUser('exact_sha@example.com', 'Pass12345!', 'Exact SHA Tester');
     const ws = await getProposalWorkspaceForUser(user.id);
 
@@ -166,16 +166,10 @@ describe('Proposal Baseline SHA & Consistency Safety Suite', () => {
       exactScanSha
     );
 
-    const proposal = await createGitHubProposal(migration.id, user.id, transport);
-    expect(proposal.pullRequestId).toBeDefined();
-
-    // Verify transport received the EXACT baseline SHA for branch ref creation
-    const branchCall = transport.recordedCalls.find((c) => c.method === 'POST' && c.path.endsWith('/git/refs'));
-    expect(branchCall).toBeDefined();
-    expect((branchCall?.body as { sha?: string })?.sha).toBe(exactScanSha);
-
-    // Verify transport created branch pointing to exactScanSha
-    expect(transport.branches.get(proposal.branchName)).toBeDefined();
+    await expect(createGitHubProposal(migration.id, user.id, transport)).rejects.toThrow('MIGRATION_RECIPE_UNVERIFIED');
+    expect(transport.recordedCalls).toHaveLength(0);
+    expect(transport.branches.size).toBe(0);
+    expect(db.prepare('SELECT status FROM migrations WHERE id = ?').get(migration.id)).toEqual({ status: 'verification_failed' });
   });
 
   // =========================================================================
@@ -228,7 +222,7 @@ describe('Proposal Baseline SHA & Consistency Safety Suite', () => {
   // =========================================================================
   // Requirement 10d: Valid repository-specific SHA creates branch successfully
   // =========================================================================
-  it('10d: Valid repository-specific SHA creates branch and draft PR through fake transport', async () => {
+  it('10d: A valid repository-specific SHA alone cannot authorize a Draft PR', async () => {
     const user = createUser('valid_branch@example.com', 'Pass12345!', 'Valid Branch Tester');
     const ws = await getProposalWorkspaceForUser(user.id);
 
@@ -248,20 +242,18 @@ describe('Proposal Baseline SHA & Consistency Safety Suite', () => {
 
     const migration = await generateMigrationForFinding('fnd_success', user.id);
 
-    const proposal = await createGitHubProposal(migration.id, user.id);
-    expect(proposal.pullRequestId).toBeDefined();
-    expect(proposal.state).toBe('draft');
-    expect(proposal.number).toBe(1);
-
-    // Migration and finding updated
+    const transport = new FakeGitHubWriteTransport('test-org', 'success-repo', 'main', repoSha);
+    await expect(createGitHubProposal(migration.id, user.id, transport)).rejects.toThrow('MIGRATION_RECIPE_UNVERIFIED');
+    expect(transport.recordedCalls).toHaveLength(0);
+    expect(transport.prs).toHaveLength(0);
     const migCheck = db.prepare('SELECT status FROM migrations WHERE id = ?').get(migration.id) as { status: string };
-    expect(migCheck.status).toBe('pr_created');
+    expect(migCheck.status).toBe('verification_failed');
   });
 
   // =========================================================================
   // Requirement 10e: Existing proposal recovery & idempotency pass
   // =========================================================================
-  it('10e: Proposal idempotency returns existing PR without additional writes', async () => {
+  it('10e: Repeated proposals remain blocked until a digest-bound reviewed recipe exists', async () => {
     const user = createUser('idempotent@example.com', 'Pass12345!', 'Idempotent Tester');
     const ws = await getProposalWorkspaceForUser(user.id);
 
@@ -281,15 +273,11 @@ describe('Proposal Baseline SHA & Consistency Safety Suite', () => {
 
     const migration = await generateMigrationForFinding('fnd_idempotent', user.id);
 
-    const first = await createGitHubProposal(migration.id, user.id);
-    const second = await createGitHubProposal(migration.id, user.id);
-
-    expect(second.pullRequestId).toBe(first.pullRequestId);
-    expect(second.number).toBe(first.number);
-    expect(second.url).toBe(first.url);
+    await expect(createGitHubProposal(migration.id, user.id)).rejects.toThrow('MIGRATION_RECIPE_UNVERIFIED');
+    await expect(createGitHubProposal(migration.id, user.id)).rejects.toThrow('MIGRATION_RECIPE_UNVERIFIED');
 
     const prCount = db.prepare('SELECT COUNT(*) as c FROM pull_requests WHERE migration_id = ?').get(migration.id) as { c: number };
-    expect(prCount.c).toBe(1);
+    expect(prCount.c).toBe(0);
   });
 
   // =========================================================================

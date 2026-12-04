@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { vi, type Mock } from 'vitest';
-import { FakeGitHubWriteTransport } from '@apiproof/core';
+import { formatCanonicalMigrationBranch } from '@apiproof/core';
 import { initDatabase, closeDatabase, getDatabase } from '../apps/web/src/lib/server/db/index.js';
 import { createUserWithSession } from '../apps/web/src/lib/server/auth.js';
 import { getDefaultWorkspaceForUser } from '../apps/web/src/lib/server/workspace-service.js';
@@ -10,8 +10,8 @@ import { enqueueNewFindingNotifications } from '../apps/web/src/lib/server/slack
 import { createSlackActionValue } from '../apps/web/src/lib/server/slack-security.js';
 import { runRepositoryScan } from '../apps/web/src/lib/server/scan-service.js';
 import { generateMigrationForFinding } from '../apps/web/src/lib/server/planning-service.js';
-import { createGitHubProposal } from '../apps/web/src/lib/server/proposal-service.js';
 import { grantTestProposalEntitlement } from './helpers.js';
+import { signedUnitProof } from './fixtures/signed-unit-proof.js';
 
 export const timestamp = () => new Date().toISOString();
 
@@ -83,7 +83,7 @@ export async function slackAction(fixture: Awaited<ReturnType<typeof slackFixtur
     teamId: 'T123', slackUserId: 'U123', tokenId: token.id };
 }
 
-export async function linkedSlackMigration(realProposal = false) {
+export async function linkedSlackMigration(realProposal = false, proofLevel: 'CONTRACT_VERIFIED' | 'EXECUTION_VERIFIED' = 'EXECUTION_VERIFIED') {
   const fixture = await slackFixture('proposal', realProposal);
   const db = getDatabase();
   const action = await slackAction(fixture);
@@ -101,9 +101,27 @@ export async function linkedSlackMigration(realProposal = false) {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'U123', 'T123', 'create_pr', 'completed', ?, ?, ?)`,
   [interactionId, action.requestHash, action.tokenId, fixture.deliveryId, fixture.workspaceId, fixture.repoId, fixture.findingId,
     fixture.connectionId, fixture.userId, migrationId, timestamp(), timestamp()]);
-  // External GitHub writes are explicitly test-only; all planner, verification evidence and persistence rules run normally.
-  const proposal = realProposal ? await createGitHubProposal(migrationId, fixture.userId,
-    new FakeGitHubWriteTransport('ravitejabolla756-sys', 'apiproof-github-fixture', 'main', fixture.baselineSha)) : null;
+  // Slack reconciliation tests consume a persisted, identity-bound proposal. Seed
+  // only the persistence contract here: proposal creation has its own tests and
+  // must continue to require a genuinely reviewed deterministic recipe.
+  let proposal: { number: number; url: string; branchName: string; baseBranch: string } | null = null;
+  if (realProposal) {
+    const repository = (await db.queryOne<{ github_repository_id: string }>(
+      'SELECT github_repository_id FROM repositories WHERE id = ?', [fixture.repoId]))!;
+    const proof = signedUnitProof({ repositoryId: repository.github_repository_id, baselineSha: fixture.baselineSha,
+      changeId: 'stripe-subscription-coupon-removed', providerId: 'stripe', sourceFile: 'src/billing.ts', proofLevel });
+    const verificationReport = JSON.stringify({ ...proof, baselineSha: proof.evidence.baselineSha, patchDigest: proof.evidence.patchDigest });
+    const branchName = formatCanonicalMigrationBranch('stripe-subscription-coupon-removed', migrationId);
+    const url = 'https://github.com/ravitejabolla756-sys/apiproof-github-fixture/pull/1';
+    await db.execute(`UPDATE migrations SET status = 'pr_created', patch_diff = ?, patch_digest = ?, patch_content = ?,
+      baseline_sha = ?, verification_report = ? WHERE id = ?`,
+    ['unit fixture diff', proof.evidence.patchDigest, JSON.stringify({ 'src/billing.ts': 'unit fixture patch' }), fixture.baselineSha, verificationReport, migrationId]);
+    await db.execute(`INSERT INTO pull_requests
+      (id, migration_id, repository_id, number, title, branch_name, base_branch, url, state, created_at)
+      VALUES (?, ?, ?, 1, 'Unit fixture proposal', ?, 'main', ?, 'draft', ?)`,
+    [`pr_${migrationId}`, migrationId, fixture.repoId, branchName, url, timestamp()]);
+    proposal = { number: 1, url, branchName, baseBranch: 'main' };
+  }
   return { ...fixture, migrationId, interactionId, proposal, binding: { ...fixture.binding, migration_id: migrationId } };
 }
 

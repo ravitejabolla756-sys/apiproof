@@ -35,6 +35,18 @@ describe('versioned migration recipe library', () => {
     expect(recipe.adapters).toEqual([{ language: 'typescript', adapterId: 'ecma-deterministic-ast-v1' }]);
     expect(recipe.sources).toEqual(['https://example.com/change']);
   });
+
+  it('preserves underscore-bearing catalog change IDs in the versioned recipe identity', () => {
+    const recipe = buildMigrationRecipe({
+      providerId: 'firebase', changeId: 'firebase_admin-app-check-enforced', changeDigest: digest,
+      transformation: { kind: 'member-rename', from: 'database', to: 'firestore', receiver: 'firebase', preserveArguments: true },
+      supportedLanguages: ['javascript'], sources: ['https://example.com/firebase'],
+      limitations: ['Direct member calls only.'],
+    });
+    expect(recipe.recipeId).toBe('migration/firebase/firebase_admin-app-check-enforced/v1');
+    const library: MigrationRecipeLibrary = { schemaVersion: '1.0', recipes: { [recipe.recipeId]: recipe } };
+    expect(resolveMigrationRecipe(library, 'firebase', recipe.changeId, digest)).toEqual(recipe);
+  });
 });
 
 describe('migration patch adapter', () => {

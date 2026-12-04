@@ -13,7 +13,7 @@ The migration engine has a versioned, digest-bound recipe boundary and a determi
 3. **Real sandbox evidence:** Docker execution, pinned image identity, dependency provisioning, and cleanup have not been run in this environment.
 4. **External journey evidence:** live GitHub installation, scan, webhook, and Draft PR remain intentionally unexecuted.
 
-The regression setup supplies a random process-local SQLite seed credential when the test runner has not supplied one; it is never printed or persisted. The latest sequential full-suite run (before a test-only correction) reached its final test file with 36 file-level failures across 9 suites, but Vitest remained alive after printing results and did not emit aggregate counts. The one `verification-workspace` failure was corrected to assert that fake-sandbox evidence without snapshot/red-green binding is rejected; its focused test passes. The full suite has not been rerun after that correction. Neither the seed-password prerequisite nor SQLite EBUSY recurred. See the progress report for the exact earlier failing suites and current focused green evidence.
+The regression setup supplies a random process-local SQLite seed credential when the test runner has not supplied one; it is never printed or persisted. The latest complete full-suite run passed: **213 files passed, 3 skipped; 1,653 tests passed, 16 skipped, 19 todo, zero failed**. The focused changed-area regression passed **115/115**. TypeScript, targeted ESLint, and diff checks passed. Proposal fixtures without approved recipes now assert the fail-closed result; Slack outcome tests use a test-only persisted proof fixture and do not simulate proposal creation. Neither the seed-password prerequisite nor SQLite EBUSY recurred.
 
 ## Next safe work
 
@@ -21,6 +21,7 @@ The regression setup supplies a random process-local SQLite seed credential when
 - Add a trusted-worker context contract and disposable PostgreSQL integration coverage.
 - Execute the real Docker sandbox only in an approved disposable environment.
 - Re-run the complete sequential local suite and update this handoff with exact evidence.
+- Extend recipe-scoped static analysis so genuinely complete supported snapshots can pass without weakening default-incomplete behavior.
 
 ## Release decision
 

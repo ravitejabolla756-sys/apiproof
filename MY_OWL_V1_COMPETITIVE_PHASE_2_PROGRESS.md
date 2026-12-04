@@ -98,3 +98,12 @@ The full regression suite executed after the test-only seed prerequisite was res
 - Result: **30 failed, 23 passed across 3 files**. The failures share the same guard: `MIGRATION_RECIPE_UNVERIFIED` for synthetic Stripe fixture changes without a digest-bound human-reviewed deterministic recipe. Consequently the tests stop before their expected proposal lifecycle/transport assertions.
 - This is not repaired by synthesizing a reviewed recipe or bypassing verification: doing so would turn unreviewed test data into authorization for a Draft PR path. These tests need a genuine registered reviewed recipe and a snapshot that the production analyzer can prove complete, or need to be redesigned to assert the new fail-closed outcome while retaining separate behavior coverage.
 - No test production guard was weakened. Worker tenant integration remains blocked on authoritative migration history for IDs 024–027 and disposable PostgreSQL evidence; no database SQL was registered or executed.
+
+### Full regression recovery — 2026-12-04
+
+- Corrected recipe identity validation to retain underscore-bearing catalog change IDs while preserving exact provider/change/digest binding.
+- Reordered proposal preflight so read-only repository identity and default-branch checks happen before expensive verification; invalid repository state remains specifically classified and no write path is reached.
+- Reworked stale synthetic proposal tests to assert the fail-closed missing-recipe/incomplete-snapshot outcome with zero PR writes. Slack outcome tests now seed a test-only, digest-bound persisted proof contract; they do not invoke proposal creation or claim that a Docker migration executed.
+- Focused regression: **10 files, 115/115 passed**. Full suite: **213 files passed, 3 skipped**; **1,653 passed, 16 skipped, 19 todo**; no failed tests. `pnpm typecheck`, targeted ESLint, and `git diff --check` passed.
+- The positive full-provider proposal path now correctly ends `VERIFICATION_INCOMPLETE` when recipe-scoped static analysis cannot establish complete scope. This is expected fail-closed behavior and remains a product capability blocker, not a test bypass.
+- No PostgreSQL worker-context integration was claimed or executed. Migration IDs 024–027 remain unreconciled and no approved disposable PostgreSQL evidence/runtime is available; existing production guard remains intact.

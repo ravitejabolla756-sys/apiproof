@@ -233,7 +233,7 @@ describe('APIProof Phase 1 — Production Integrity Test Suite', () => {
   // 4. IDEMPOTENT DRAFT PR CREATION
   // =========================================================================
   describe('4. Idempotent Draft PR Creation', () => {
-    it('returns existing PR record on subsequent proposal calls without writing duplicates', async () => {
+    it('refuses to create a proposal without a digest-bound reviewed recipe', async () => {
       const user = createUser('pr_idempotency@example.com', 'Pass1234!', 'PR Idempotency User');
       await grantTestProposalEntitlement((await getDefaultWorkspaceForUser(user.id)).id);
       const repoId = 'repo_pr_idempotency';
@@ -247,21 +247,10 @@ describe('APIProof Phase 1 — Production Integrity Test Suite', () => {
       const finding = db.prepare('SELECT id FROM findings WHERE repository_id = ? LIMIT 1').get(repoId) as { id: string };
       const migration = await generateMigrationForFinding(finding.id, user.id);
 
-      // First proposal call:
-      const firstProposal = await createGitHubProposal(migration.id, user.id);
-      expect(firstProposal.pullRequestId).toBeDefined();
-
-      const prRowsBefore = db.prepare('SELECT COUNT(*) as c FROM pull_requests WHERE migration_id = ?').get(migration.id) as { c: number };
-      expect(prRowsBefore.c).toBe(1);
-
-      // Second proposal call for the SAME migration:
-      const secondProposal = await createGitHubProposal(migration.id, user.id);
-      expect(secondProposal.pullRequestId).toBe(firstProposal.pullRequestId);
-      expect(secondProposal.url).toBe(firstProposal.url);
-
-      // Must remain exactly 1 PR in the database:
-      const prRowsAfter = db.prepare('SELECT COUNT(*) as c FROM pull_requests WHERE migration_id = ?').get(migration.id) as { c: number };
-      expect(prRowsAfter.c).toBe(1);
+      await expect(createGitHubProposal(migration.id, user.id)).rejects.toThrow('MIGRATION_RECIPE_UNVERIFIED');
+      await expect(createGitHubProposal(migration.id, user.id)).rejects.toThrow('MIGRATION_RECIPE_UNVERIFIED');
+      const prRows = db.prepare('SELECT COUNT(*) as c FROM pull_requests WHERE migration_id = ?').get(migration.id) as { c: number };
+      expect(prRows.c).toBe(0);
     });
   });
 

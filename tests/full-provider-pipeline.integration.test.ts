@@ -165,15 +165,11 @@ describe('full provider pipeline integration', () => {
         for (const [file, content] of scenario.files) exactSourceFiles.set(file, content);
         const migration = await generateMigrationForFinding(finding!.id, user.id);
         const transport = new FakeGitHubWriteTransport('pipeline-test', scenario.repositoryName, 'main', jobs.at(-1)!.sha);
-        const proposal = await createGitHubProposal(migration.id, user.id, transport);
-        expect(proposal.state).toBe('draft');
-        expect(proposal.humanReviewRequired).toBe(true);
-        expect(proposal.autoMergeEnabled).toBe(false);
-        expect(transport.prs).toHaveLength(1);
-        expect(transport.prs[0]?.draft).toBe(true);
-        expect(transport.prs[0]?.base).toBe('main');
-        expect(transport.prs[0]?.head).toMatch(/^apiproof\//);
-        expect(transport.recordedCalls.some((call) => call.method === 'PATCH' && call.path.endsWith('/heads/main'))).toBe(false);
+        await expect(createGitHubProposal(migration.id, user.id, transport)).rejects.toThrow('VERIFICATION_INCOMPLETE');
+        expect(transport.prs).toHaveLength(0);
+        expect(transport.recordedCalls.every((call) => call.method === 'GET')).toBe(true);
+        expect(await getDatabase().queryOne<{ status: string }>('SELECT status FROM migrations WHERE id = ?', [migration.id]))
+          .toEqual({ status: 'verification_unavailable' });
       }
     }
 
