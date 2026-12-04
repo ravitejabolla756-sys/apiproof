@@ -42,15 +42,25 @@
 - COMP-19 API impact graph: committed as `3985b5df`; focused validation and independent review passed.
 - COMP-20 incremental scanning: implemented and committed as `1b12b195`; focused validation and workspace TypeScript passed.
 - COMP-21 custom provider monitoring: committed as `6ce9cfb2`; focused validation and independent security review passed.
-- COMP-22 monorepo intelligence: implementation and focused validation complete locally; final commit pending.
-- COMP-23 analysis performance: implementation and focused validation complete locally; final commit pending.
-- COMP-24 advanced intelligence integration: not started.
+- COMP-22 monorepo intelligence: implemented and validated; see checkpoint below.
+- COMP-23 analysis performance: implemented and validated; see checkpoint below.
+- COMP-24 advanced intelligence integration: integrated completeness-aware multi-language source collection, productization and persisted workspace graphs. Focused regressions pass; final commit pending. Migration verification still fails closed when general TypeScript analysis caveats prevent proving recipe scope.
 
 ## Carried Phase 2 blockers
 
 - Trusted PostgreSQL worker tenant operations require narrow DB-owned job/lease-bound operations and authoritative migration history for unresolved IDs 024–027. The security review recommends against a generic worker-selected tenant context. No worker authorization bypass, database mutation, migration registration, or production access occurred.
 - The most recent full Phase 2 regression run did not emit aggregate counts because Vitest remained alive after test files completed. File-level results and the later focused fixture correction are in the Phase 2 progress report.
 - Production remains **NO-GO**.
+
+## COMP-24 — Advanced intelligence integration checkpoint — 2026-12-04
+
+- Remote GitHub collection now reads source and dependency manifest files for the supported JavaScript/TypeScript, Python, Go, JVM, and C# analyzers. It records tree truncation and marks snapshots incomplete when the provider cannot supply authoritative truncation metadata; existing file and byte bounds remain enforced.
+- Full scans and queued rescans propagate exact repository/workspace identity and snapshot completeness into productization. A scan is complete only when the captured source scope is explicitly complete, language support is known, and analyzer coverage is complete. Monorepo discovery is persisted through a bounded, sanitized projection; output truncation is explicitly recorded.
+- Fixed in-memory TypeScript snapshots to retain sanitized manifests and lockfiles for dependency resolution. Added regression coverage proving exact npm lockfile versions are available from bounded in-memory analysis.
+- Dynamic recipe IDs now accept the stable underscore form already emitted by the reviewed provider changelog parser, while disallowing path separators and traversal. Added recipe identity regression coverage.
+- The full provider pipeline now confirms the current migration verifier returns `VERIFICATION_INCOMPLETE` and makes zero GitHub write calls when source-level static-analysis limitations prevent proving recipe scope. No completeness guard was weakened.
+- Validation: **63/63 passed** across eight focused files (dependency resolution, migration recipes, full provider pipeline, scan reliability, productization proof, workspace discovery, worker contract, and provider change monitor). Workspace `pnpm typecheck`, targeted ESLint, and `git diff --check` passed.
+- Remaining boundary: TypeScript analyzer caveats currently become unresolved recipe-scope limitations even for a complete exact-SHA fixture. The required scope-specific proof model is not implemented, so such migrations cannot proceed to a VERIFIED result. This is a documented fail-closed limitation, not a passed migration verification.
 
 ## COMP-20 — Incremental scanning and index provenance
 

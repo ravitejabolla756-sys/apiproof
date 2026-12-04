@@ -35,6 +35,25 @@ describe('versioned migration recipe library', () => {
     expect(recipe.adapters).toEqual([{ language: 'typescript', adapterId: 'ecma-deterministic-ast-v1' }]);
     expect(recipe.sources).toEqual(['https://example.com/change']);
   });
+
+  it('accepts stable parser-generated change IDs while keeping recipe paths constrained', () => {
+    const changeId = 'firebase_change_0123456789abcdef01234567';
+    const recipe = buildMigrationRecipe({
+      providerId: 'firebase', changeId, changeDigest: digest,
+      transformation: { kind: 'member-rename', from: 'database', to: 'firestore', receiver: 'firebase', preserveArguments: true },
+      supportedLanguages: ['typescript'], sources: ['https://firebase.google.com/support/release-notes/js'],
+      limitations: ['Direct member calls only.'],
+    });
+    const library: MigrationRecipeLibrary = { schemaVersion: '1.0', recipes: { [recipe.recipeId]: recipe } };
+    expect(recipe.recipeId).toBe(`migration/firebase/${changeId}/v1`);
+    expect(resolveMigrationRecipe(library, 'firebase', changeId, digest)).toEqual(recipe);
+    expect(() => buildMigrationRecipe({
+      providerId: 'firebase', changeId: '../unsafe', changeDigest: digest,
+      transformation: { kind: 'member-rename', from: 'database', to: 'firestore', receiver: 'firebase', preserveArguments: true },
+      supportedLanguages: ['typescript'], sources: ['https://firebase.google.com/support/release-notes/js'],
+      limitations: ['Direct member calls only.'],
+    })).toThrow();
+  });
 });
 
 describe('migration patch adapter', () => {

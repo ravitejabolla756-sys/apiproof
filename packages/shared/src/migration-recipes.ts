@@ -9,9 +9,9 @@ import { Digest, PatchTransformationSchema } from './patching.js';
  */
 export const MigrationRecipeSchema = z.strictObject({
   schemaVersion: z.literal('1.0'),
-  recipeId: z.string().regex(/^migration\/[a-z0-9-]+\/[a-z0-9-]+\/v[0-9]+$/),
+  recipeId: z.string().regex(/^migration\/[a-z0-9-]+\/[a-z0-9_-]+\/v[0-9]+$/),
   providerId: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/),
-  changeId: z.string().regex(/^[a-z0-9-]+$/),
+  changeId: z.string().regex(/^[a-z0-9_-]+$/),
   changeDigest: Digest,
   transformation: PatchTransformationSchema,
   supportedLanguages: z.array(z.enum(['typescript', 'javascript'])).min(1),

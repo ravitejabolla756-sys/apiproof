@@ -22,6 +22,18 @@ describe('package metadata', () => {
     expect(scan.coverage.filesAnalyzed).toBe(0);
   });
 
+  it('resolves manifests and lockfiles from a bounded in-memory repository snapshot', async () => {
+    const scan = await proof.scan(new Map([
+      ['package.json', '{"dependencies":{"stripe":"^16.0.0"}}'],
+      ['package-lock.json', '{"lockfileVersion":3,"packages":{"node_modules/stripe":{"version":"16.12.0"}}}'],
+      ['src/index.ts', "import Stripe from 'stripe'; const client = new Stripe('test');"],
+    ]));
+    expect(scan.dependencies[0]).toMatchObject({
+      manifest: 'package.json', packageName: 'stripe', lockedVersion: '16.12.0',
+      versionResolution: { version: '16.12.0', source: 'lockfile' },
+    });
+  });
+
   it('does not select a version when two lockfiles disagree', async () => {
     const directory = await repository({
       'package-lock.json': '{"lockfileVersion":3,"packages":{"node_modules/stripe":{"version":"16.12.0"}}}',

@@ -18,6 +18,7 @@ vi.mock('@apiproof/core', async (importOriginal) => ({
     Object.assign(this, {
       getDefaultBranch: vi.fn().mockResolvedValue({ name: 'main', sha: 'd'.repeat(40) }),
       readTree: vi.fn().mockResolvedValue(Array.from(exactSourceFiles.keys())),
+      readTreeWithMetadata: vi.fn().mockImplementation(async () => ({ paths: Array.from(exactSourceFiles.keys()), truncated: false })),
       readFile: vi.fn(async (file: string) => exactSourceFiles.get(file) ?? ''),
     });
   }),
@@ -148,7 +149,7 @@ describe('full provider pipeline integration', () => {
       expect(await getDatabase().queryOne<{ status: string }>('SELECT status FROM provider_rule_candidates WHERE id = ?', [candidate!.id])).toEqual({ status: 'approved' });
       jobs.push({ repositoryId, sha: 'd'.repeat(40), changeId: (JSON.parse(candidate!.payload_json) as { changeId: string }).changeId });
 
-      vi.mocked(fetchRemoteRepositoryFiles).mockResolvedValue({ files: scenario.files, headSha: jobs.at(-1)!.sha, defaultBranch: 'main' });
+      vi.mocked(fetchRemoteRepositoryFiles).mockResolvedValue({ files: scenario.files, headSha: jobs.at(-1)!.sha, defaultBranch: 'main', snapshotComplete: true });
       const workerResult = await processRepositoryRescans({ batchSize: 1 });
       expect(workerResult.scanWorker).toMatchObject({ jobsClaimed: 1, jobsCompleted: 1, jobsFailed: 0 });
       const scan = await getDatabase().queryOne<{ sha: string; status: string; findings_count: number; raw_result: string }>('SELECT sha, status, findings_count, raw_result FROM scans WHERE repository_id = ? ORDER BY started_at DESC LIMIT 1', [repositoryId]);
@@ -165,15 +166,12 @@ describe('full provider pipeline integration', () => {
         for (const [file, content] of scenario.files) exactSourceFiles.set(file, content);
         const migration = await generateMigrationForFinding(finding!.id, user.id);
         const transport = new FakeGitHubWriteTransport('pipeline-test', scenario.repositoryName, 'main', jobs.at(-1)!.sha);
-        const proposal = await createGitHubProposal(migration.id, user.id, transport);
-        expect(proposal.state).toBe('draft');
-        expect(proposal.humanReviewRequired).toBe(true);
-        expect(proposal.autoMergeEnabled).toBe(false);
-        expect(transport.prs).toHaveLength(1);
-        expect(transport.prs[0]?.draft).toBe(true);
-        expect(transport.prs[0]?.base).toBe('main');
-        expect(transport.prs[0]?.head).toMatch(/^apiproof\//);
-        expect(transport.recordedCalls.some((call) => call.method === 'PATCH' && call.path.endsWith('/heads/main'))).toBe(false);
+        await expect(createGitHubProposal(migration.id, user.id, transport)).rejects.toThrow('VERIFICATION_INCOMPLETE');
+        const verification = await getDatabase().queryOne<{ status: string; verification_report: string }>('SELECT status, verification_report FROM migrations WHERE id = ?', [migration.id]);
+        expect(verification?.status).toBe('verification_unavailable');
+        expect(JSON.parse(verification!.verification_report).report.status).toBe('VERIFICATION_INCOMPLETE');
+        expect(transport.prs).toHaveLength(0);
+        expect(transport.recordedCalls).toHaveLength(0);
       }
     }
 

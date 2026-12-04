@@ -15,6 +15,7 @@ import type { GoProviderDescriptor } from './go/index.js';
 import type { JvmProviderDescriptor } from './jvm/index.js';
 import type { DotnetProviderDescriptor } from './dotnet/index.js';
 import { normalizeCompatibilityUsage, usageFindingToCompatibilityUsage } from './typescript/usage-ir.js';
+import { discoverRepositoryWorkspace, type RepositoryWorkspaceDiscovery } from './workspace-discovery.js';
 
 export interface ProductizationPrivacyContract {
   externalAiRequired: false;
@@ -34,6 +35,7 @@ export interface ProductizationScanResult {
   coverage: ReturnType<typeof buildReviewedRuleCoverage>;
   timingsMs: { discovery: number; analysis: number; compatibility: number; proof: number; total: number };
   metrics: { totalFiles: number; analyzedFiles: number; providerEvidenceNodes: number; normalizedUsages: number; reviewedChangesConsidered: number; findings: number };
+  workspaceDiscovery?: RepositoryWorkspaceDiscovery;
   privacy: ProductizationPrivacyContract;
 }
 
@@ -103,6 +105,9 @@ export async function runProductizationScan(input: {
   baselineSha?: string;
   scanId: string;
   files: ReadonlyMap<string, string> | Record<string, string>;
+  workspaceId?: string;
+  /** True only when the caller has exact tree and file-retrieval completeness evidence. */
+  snapshotComplete?: boolean;
   registry?: ProductionChangeRegistry;
 }): Promise<ProductizationScanResult> {
   const started = Date.now();
@@ -178,7 +183,9 @@ export async function runProductizationScan(input: {
   }).filter((usage, index, values) => values.findIndex((candidate) => `${candidate.language}:${candidate.id}` === `${usage.language}:${usage.id}`) === index)
     .sort((left, right) => `${left.language}:${left.id}`.localeCompare(`${right.language}:${right.id}`, 'en'));
   const allProviderIds = [...new Set(scans.filter((scan) => scan.providerUsed).map((scan) => scan.provider))].sort();
-  const completeEvidence = languages.every((language) => PRODUCTIZATION_LANGUAGES.has(language.language)) && scans.every((scan) => scan.coverage.complete);
+  const completeEvidence = input.snapshotComplete === true
+    && languages.every((language) => PRODUCTIZATION_LANGUAGES.has(language.language))
+    && scans.every((scan) => scan.coverage.complete);
   const analysisMs = Date.now() - analysisStarted;
   const compatibilityStarted = Date.now();
   const compatibilityResults = allProviderIds.flatMap((providerId) => evaluateRegisteredNormalizedCompatibility({
@@ -196,6 +203,14 @@ export async function runProductizationScan(input: {
     results: compatibilityResults,
     mode: 'production',
   });
+  const workspaceDiscovery = input.workspaceId
+    ? discoverRepositoryWorkspace({
+        repositoryId: input.repositoryId,
+        workspaceId: input.workspaceId,
+        files,
+        snapshotComplete: input.snapshotComplete === true,
+      })
+    : undefined;
   const proofMs = Date.now() - proofStarted;
   return {
     repositoryId: input.repositoryId,
@@ -216,6 +231,7 @@ export async function runProductizationScan(input: {
       reviewedChangesConsidered: registry.changes.length,
       findings: proofs.length,
     },
+    ...(workspaceDiscovery ? { workspaceDiscovery } : {}),
     privacy: { externalAiRequired: false, rawSourceExternalTransmission: false, authoritativeDecision: 'deterministic-reviewed-registry' },
   };
 }

@@ -320,11 +320,13 @@ async function executeJob(job: PendingScanRequest): Promise<ScanWorkerJobResult>
 
     let filesMap = new Map<string, string>();
     let headSha = job.commit_sha;
+    let snapshotComplete = false;
 
     try {
       const remoteData = await fetchRemoteRepositoryFiles(provider, job.commit_sha);
       filesMap = remoteData.files;
       headSha = remoteData.headSha;
+      snapshotComplete = remoteData.snapshotComplete === true;
       if (headSha !== job.commit_sha) {
         throw new Error('BASELINE_SHA_MISMATCH: GitHub returned a different source revision.');
       }
@@ -348,7 +350,7 @@ async function executeJob(job: PendingScanRequest): Promise<ScanWorkerJobResult>
     const productizationEnabled = providerIntelligenceV1Enabled();
     const activeProductionRegistry = productizationEnabled ? await loadActiveProductionRegistry(repo.workspace_id) : undefined;
     const productization = productizationEnabled
-      ? await runProductizationScan({ repositoryId: repo.id, baselineSha: headSha, scanId, files: filesMap, ...(activeProductionRegistry ? { registry: activeProductionRegistry } : {}) })
+      ? await runProductizationScan({ repositoryId: repo.id, workspaceId: repo.workspace_id, baselineSha: headSha, scanId, files: filesMap, snapshotComplete, ...(activeProductionRegistry ? { registry: activeProductionRegistry } : {}) })
       : null;
     const analyzer = new TypeScriptRepositoryAnalyzer();
     const providersToAnalyze: Array<{ id: 'stripe' | 'twilio'; provider: ApiProvider }> = [];

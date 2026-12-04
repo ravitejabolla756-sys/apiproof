@@ -118,6 +118,7 @@ export async function runRepositoryScan(
   try {
     let filesMap = new Map<string, string>();
     let headSha = '';
+    let snapshotComplete = false;
 
     // 3. Fetch source files from the workspace-owned GitHub installation.
     // Synthetic/local fixture material is available only to automated tests.
@@ -142,6 +143,7 @@ export async function runRepositoryScan(
       const remoteData = await fetchRemoteRepositoryFiles(githubProvider);
       filesMap = remoteData.files;
       headSha = remoteData.headSha;
+      snapshotComplete = remoteData.snapshotComplete === true;
 
       if (!headSha || !/^[a-f0-9]{40}$/i.test(headSha)) {
         throw new Error('GITHUB_INVALID_RESPONSE: Invalid commit SHA returned for repository default branch.');
@@ -157,6 +159,7 @@ export async function runRepositoryScan(
       if (repo.name === 'apiproof-github-fixture' || repo.owner === 'ravitejabolla756-sys') {
         filesMap = createSyntheticTestFixtureFiles(repo.name);
         headSha = 'b1be45b401f41106ecfd489bbbb1fff71639c763';
+        snapshotComplete = true;
       } else {
         throw new Error(`REPOSITORY_SOURCE_UNAVAILABLE: Repository '${repo.full_name}' is not connected to GitHub and has no local test fixture.`);
       }
@@ -174,6 +177,8 @@ export async function runRepositoryScan(
           baselineSha: headSha,
           scanId,
           files: filesMap,
+          workspaceId: repo.workspace_id,
+          snapshotComplete,
           ...(activeProductionRegistry ? { registry: activeProductionRegistry } : {}),
         })
       : null;

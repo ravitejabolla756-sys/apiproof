@@ -296,7 +296,7 @@ export function createWorkspaceGitHubSourceControlProvider(input: {
 export async function fetchRemoteRepositoryFiles(
   provider: GitHubAppSourceControlProvider,
   targetSha?: string
-): Promise<{ files: Map<string, string>; headSha: string; defaultBranch: string }> {
+): Promise<{ files: Map<string, string>; headSha: string; defaultBranch: string; snapshotComplete?: boolean }> {
   const MAX_FILES = 2_000;
   const MAX_FILE_BYTES = 2 * 1024 * 1024;
   const MAX_TOTAL_FILE_BYTES = 64 * 1024 * 1024;
@@ -318,7 +318,13 @@ export async function fetchRemoteRepositoryFiles(
 
   const head = await provider.getDefaultBranch();
   const sha = targetSha ?? head.sha;
-  const tree = await readWithRetry(() => provider.readTree(sha), `tree@${sha}`);
+  const treeEvidence = await readWithRetry(
+    () => provider.readTreeWithMetadata
+      ? provider.readTreeWithMetadata(sha)
+      : provider.readTree(sha).then((paths) => ({ paths, truncated: true })),
+    `tree@${sha}`,
+  );
+  const tree = treeEvidence.paths;
 
   if (tree.some((filePath) => !isSafeRepositoryTreePath(filePath))) {
     throw new Error('GITHUB_TREE_PATH_INVALID: repository tree contains a path outside the repository boundary');
@@ -326,13 +332,11 @@ export async function fetchRemoteRepositoryFiles(
 
   const filesMap = new Map<string, string>();
   let totalBytes = 0;
+  const sourceFile = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|py|pyi|go|java|kt|kts|cs)$/i;
+  const manifestFile = /(^|\/)(?:package\.json|pnpm-lock\.yaml|package-lock\.json|yarn\.lock|pnpm-workspace\.yaml|go\.mod|go\.sum|pyproject\.toml|requirements(?:-[^/]+)?\.txt|poetry\.lock|uv\.lock|pom\.xml|build\.gradle(?:\.kts)?|settings\.gradle(?:\.kts)?|cargo\.toml|pipfile|setup\.py|setup\.cfg|[^/]+\.csproj|[^/]+\.sln)$/i;
   const filesToFetch = tree.filter((file) =>
-    file === 'package.json' ||
-    file === 'pnpm-lock.yaml' ||
-    file === 'package-lock.json' ||
-    file === 'yarn.lock' ||
-    (/\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/i.test(file) &&
-      !file.split('/').some((p) => EXCLUDED_DIRECTORIES.has(p) || p.startsWith('.')))
+    (sourceFile.test(file) || manifestFile.test(file)) &&
+    !file.split('/').some((p) => EXCLUDED_DIRECTORIES.has(p) || p.startsWith('.'))
   );
 
   if (filesToFetch.length > MAX_FILES) {
@@ -360,7 +364,7 @@ export async function fetchRemoteRepositoryFiles(
     totalBytes += batchBytes;
   }
 
-  return { files: filesMap, headSha: sha, defaultBranch: head.name };
+  return { files: filesMap, headSha: sha, defaultBranch: head.name, snapshotComplete: treeEvidence.truncated === false };
 }
 
 export async function getAccessibleRepositoryInfo(): Promise<GitHubRepoSummary | null> {

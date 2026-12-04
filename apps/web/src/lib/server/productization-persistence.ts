@@ -57,8 +57,47 @@ function safeResult(result: unknown): Record<string, unknown> {
   return output;
 }
 
+function safeWorkspaceDiscovery(scan: ProductizationScanResult): Record<string, unknown> | undefined {
+  const discovery = scan.workspaceDiscovery;
+  if (!discovery) return undefined;
+  const packages: Array<Record<string, unknown>> = [];
+  let remainingDependencies = 4_000;
+  let projectionTruncated = discovery.workspace.packages.length > 1_000;
+  for (const pkg of discovery.workspace.packages.slice(0, 1_000)) {
+    const dependencyCount = Math.min(pkg.dependencies.length, remainingDependencies);
+    const dependencies = pkg.dependencies.slice(0, dependencyCount).map((dependency) => ({
+      name: safeString(dependency.name),
+      ecosystem: safeString(dependency.ecosystem),
+      declaredVersion: dependency.declaredVersion === null ? null : safeString(dependency.declaredVersion),
+      declarations: dependency.declarations?.slice(0, 20).map((declaration) => ({ section: safeString(declaration.section), range: safeString(declaration.range) })),
+      ...(dependency.workspacePackageId ? { workspacePackageId: safeString(dependency.workspacePackageId) } : {}),
+    }));
+    remainingDependencies -= dependencies.length;
+    if (dependencyCount !== pkg.dependencies.length) projectionTruncated = true;
+    packages.push({
+      id: safeString(pkg.id),
+      path: safePath(pkg.path),
+      language: safeString(pkg.language),
+      ...(pkg.name ? { name: safeString(pkg.name) } : {}),
+      manifestPaths: pkg.manifestPaths.slice(0, 20).map(safePath),
+      dependencies,
+    });
+  }
+  const diagnostics: Array<Record<string, unknown>> = discovery.diagnostics.slice(0, 100).map((diagnostic) => ({ code: diagnostic.code, ...(diagnostic.file ? { file: safePath(diagnostic.file) } : {}) }));
+  if (discovery.diagnostics.length > 100) projectionTruncated = true;
+  if (projectionTruncated) diagnostics.push({ code: 'WORKSPACE_PROJECTION_TRUNCATED' });
+  return {
+    status: projectionTruncated ? 'INCOMPLETE' : discovery.status,
+    packageCount: discovery.workspace.packages.length,
+    packages: projectionTruncated && remainingDependencies === 0 ? [] : packages,
+    diagnostics,
+    truncated: projectionTruncated,
+  };
+}
+
 /** Strict customer-visible projection. Raw source text is never part of this contract. */
 export function boundedProductizationProjection(scan: ProductizationScanResult): Record<string, unknown> {
+  const workspaceDiscovery = safeWorkspaceDiscovery(scan);
   const projection = {
     schemaVersion: 2,
     baselineSha: scan.baselineSha,
@@ -70,10 +109,18 @@ export function boundedProductizationProjection(scan: ProductizationScanResult):
     usageIR: scan.usageIR.map(safeUsage),
     compatibilityResults: scan.compatibilityResults.map(safeResult),
     proofs: scan.proofs.map(safeResult),
+    ...(workspaceDiscovery ? { workspaceDiscovery } : {}),
     truncated: false,
   };
   const bytes = Buffer.byteLength(JSON.stringify(projection), 'utf8');
-  if (bytes > PRODUCTIZATION_MAX_JSON_BYTES) throw new Error('PROVIDER_INTELLIGENCE_EVIDENCE_LIMIT');
+  if (bytes > PRODUCTIZATION_MAX_JSON_BYTES && projection.workspaceDiscovery) {
+    const workspace = projection.workspaceDiscovery as Record<string, unknown>;
+    workspace.status = 'INCOMPLETE';
+    workspace.packages = [];
+    workspace.truncated = true;
+    workspace.diagnostics = [{ code: 'WORKSPACE_PROJECTION_SIZE_LIMIT' }];
+  }
+  if (Buffer.byteLength(JSON.stringify(projection), 'utf8') > PRODUCTIZATION_MAX_JSON_BYTES) throw new Error('PROVIDER_INTELLIGENCE_EVIDENCE_LIMIT');
   return projection;
 }
 

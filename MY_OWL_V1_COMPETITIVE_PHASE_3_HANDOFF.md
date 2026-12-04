@@ -29,3 +29,7 @@ The monitor accepts only operator-registered custom sources with an exact hostna
 ## COMP-23 local review checkpoint — 2026-12-04
 
 Default incremental planning now builds its index from the already validated graph and skips a redundant digest assertion. Caller-supplied indexes still receive full repository/SHA/digest validation. Focused tests passed 11/11; shared typecheck, targeted lint, diff check, and independent review passed.
+
+## COMP-24 integration checkpoint — 2026-12-04
+
+COMP-24 source changes are local and not yet committed. The integration now carries Git tree completeness into productization and monorepo discovery, collects supported-language source and dependency manifests, and persists bounded workspace graphs. In-memory TypeScript analysis now retains sanitized package manifests and lockfiles, and dynamic recipe IDs accept parser-generated underscore identifiers under a path-safe schema. Focused tests passed 63/63 across eight files; workspace typecheck, targeted lint, and diff check passed. The full provider pipeline confirms incomplete recipe-scope evidence prevents proposal creation and causes zero GitHub write calls. The verifier's existing fail-closed static-analysis limitation remains: supported-scope proof is needed before complete snapshots can authorize migration verification. Do not change this guard without an auditable scope-specific completeness proof. No push, deployment, live provider operation, or external AI processing occurred.

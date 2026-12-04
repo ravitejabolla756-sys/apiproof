@@ -43,3 +43,11 @@ Reason: package managers and repository scripts must not execute during discover
 Decision: when incremental planning builds an index from its already validated graph, it does not recompute that graph digest for a redundant self-comparison. Any caller-supplied index still must match the graph repository ID, baseline SHA, and digest.
 
 Reason: constructing an index from a validated graph establishes its provenance within the same call. Rehashing it immediately adds no protection. External/reused indexes remain untrusted and retain the complete stale/cross-repository check.
+
+## D8 — Carry source completeness into integrated scans and keep migration verification fail closed
+
+Decision: GitHub tree truncation metadata is required for a complete productization snapshot. Source and dependency files for supported analyzers are collected under existing bounds; missing metadata defaults to incomplete. Productization and workspace discovery consume that evidence, and persisted package graphs remain bounded and explicitly truncated when the projection cannot hold the full graph. In-memory analysis reads only the already sanitized snapshot files for manifests and lockfiles.
+
+Dynamic change IDs may contain `_` because the stable provider parser emits that character; recipe IDs remain constrained to safe path segments and reject traversal. Do not remove the migration verifier's static-analysis limitation guard. The current analyzer caveats do not yet provide recipe-specific proof that all affected operations are ruled out; until such evidence exists, migration proposals remain unavailable even when tree retrieval is complete.
+
+Reason: completeness must be end-to-end and evidence-based. A provider tree marked complete alone does not prove analyzer scope, dependency identity, or absence of unsupported affected operations.

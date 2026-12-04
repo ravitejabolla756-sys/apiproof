@@ -28,11 +28,11 @@ export class RepositorySnapshot {
   private entries = 0;
   private bytes = 0;
 
-  private constructor(readonly root: string) {}
+  private constructor(readonly root: string, private readonly memoryFiles?: ReadonlyMap<string, string>) {}
 
   static fromMemory(root: string, files: Map<string, string>): RepositorySnapshot {
-    const snapshot = new RepositorySnapshot(root);
     const sanitized = sanitizeMemoryFiles(files);
+    const snapshot = new RepositorySnapshot(root, sanitized.files);
     snapshot.diagnostics.push(...sanitized.diagnostics);
     snapshot.skipped += sanitized.diagnostics.length;
     for (const [relativePath, content] of sanitized.files) {
@@ -67,6 +67,17 @@ export class RepositorySnapshot {
   }
 
   async read(relative: string, limit: number = LIMITS.metadataBytes): Promise<string | undefined> {
+    if (this.memoryFiles) {
+      if (!this.memoryFiles.has(relative)) return undefined;
+      const content = this.memoryFiles.get(relative)!;
+      if (Buffer.byteLength(content, 'utf8') > limit) {
+        this.warn('SIZE_LIMIT', 'File exceeds the analysis byte budget and was skipped.', relative);
+        return undefined;
+      }
+      const normalized = normalizeText(content);
+      this.hashes.set(relative, createHash('sha256').update(normalized).digest('hex'));
+      return normalized;
+    }
     const requested = path.resolve(this.root, relative);
     if (!isInside(this.root, requested)) throw new AnalysisError('OUTSIDE_REPOSITORY', 'File path escapes repository boundary.');
     let actual: string;

@@ -64,6 +64,7 @@ describe('productization proof v1', () => {
       repositoryId: 'all-launch-providers',
       scanId: 'all-launch-providers-scan',
       files: { 'package.json': JSON.stringify({ dependencies }), 'src/clients.ts': source },
+      snapshotComplete: true,
     });
 
     expect(new Set(result.discoveries.map((item) => item.providerId))).toEqual(new Set(LAUNCH_PROVIDER_IDS));
@@ -73,7 +74,7 @@ describe('productization proof v1', () => {
   });
 
   it('runs the local snapshot through discovery, IR, reviewed registry, and proof', async () => {
-    const result = await runProductizationScan({ repositoryId: 'realistic-multi-provider', scanId: 'scan-001', files: repository });
+    const result = await runProductizationScan({ repositoryId: 'realistic-multi-provider', scanId: 'scan-001', files: repository, snapshotComplete: true });
     expect(result.coverage).toHaveLength(50);
     expect(result.discoveries.map((item) => item.providerId)).toEqual(['anthropic', 'github', 'openai', 'supabase', 'twilio']);
     expect(result.languages.find((item) => item.language === 'typescript')?.evidence.length).toBe(5);
@@ -84,7 +85,7 @@ describe('productization proof v1', () => {
   });
 
   it('keeps source contents out of the result contract', async () => {
-    const result = await runProductizationScan({ repositoryId: 'privacy-fixture', scanId: 'scan-privacy', files: repository });
+    const result = await runProductizationScan({ repositoryId: 'privacy-fixture', scanId: 'scan-privacy', files: repository, snapshotComplete: true });
     const serialized = JSON.stringify(result);
     expect(serialized).not.toContain("process.env.OPENAI_API_KEY");
     expect(serialized).not.toContain("process.env.SUPABASE_ANON_KEY");
@@ -106,6 +107,7 @@ Anthropic().messages.create(model='claude-opus-4-1-20250805', max_tokens=10, mes
 `,
         'src/main.ts': repository['src/ai/client.ts'],
       },
+      snapshotComplete: true,
     });
     expect(result.languages.map((item) => item.language)).toContain('python');
     expect(result.usageIR.some((usage) => usage.language === 'python')).toBe(true);
@@ -136,6 +138,7 @@ func key() string { return os.Getenv("OPENAI_API_KEY") }
 class Fixture { string Key() => Environment.GetEnvironmentVariable("OPENAI_API_KEY"); }
 `,
       },
+      snapshotComplete: true,
     });
 
     expect(result.languages.map((item) => item.language)).toEqual(['csharp', 'go', 'java', 'kotlin']);
@@ -159,6 +162,7 @@ class Fixture { string Key() => Environment.GetEnvironmentVariable("OPENAI_API_K
         ['pom.xml', '<project><dependencies><dependency><groupId>openai</groupId><artifactId>openai</artifactId><version>1.0.0</version></dependency></dependencies></project>'],
         ['src/Client.java', 'package client; import openai.Client; class Client { void call() { Client.chat(); } }'],
       ]),
+      snapshotComplete: true,
     });
     expect(result.usageIR).toHaveLength(0);
     expect(result.compatibilityResults).toHaveLength(0);
@@ -170,12 +174,24 @@ class Fixture { string Key() => Environment.GetEnvironmentVariable("OPENAI_API_K
       'main.go': 'package main\nimport "os"\nfunc key() string { return os.Getenv("OPENAI_API_KEY") }\n',
       'src/main.java': 'class Fixture { String key() { return System.getenv("OPENAI_API_KEY"); } }\n',
     };
-    const first = await runProductizationScan({ repositoryId: 'deterministic-cross-language', scanId: 'scan-a', files });
-    const second = await runProductizationScan({ repositoryId: 'deterministic-cross-language', scanId: 'scan-a', files });
+    const first = await runProductizationScan({ repositoryId: 'deterministic-cross-language', scanId: 'scan-a', files, snapshotComplete: true });
+    const second = await runProductizationScan({ repositoryId: 'deterministic-cross-language', scanId: 'scan-a', files, snapshotComplete: true });
     const projection = (result: typeof first) => ({
       usageIR: result.usageIR.map((usage) => [usage.language, usage.id, usage.providerId, usage.location.file, usage.location.line]),
       proofs: result.proofs.map((proof) => [proof.providerId, proof.changeId, proof.status, proof.exactFile, proof.exactLine]),
     });
     expect(projection(second)).toEqual(projection(first));
+  });
+
+  it('does not issue absence proofs from an incomplete Git tree and surfaces the workspace inventory', async () => {
+    const result = await runProductizationScan({
+      repositoryId: 'partial-monorepo',
+      workspaceId: 'workspace-partial',
+      scanId: 'partial-tree-scan',
+      files: { 'package.json': JSON.stringify({ dependencies: { openai: '^4.0.0' } }), 'src/client.ts': repository['src/ai/client.ts'] },
+      snapshotComplete: false,
+    });
+    expect(result.proofs.every((proof) => proof.status !== 'NOT_AFFECTED')).toBe(true);
+    expect(result.workspaceDiscovery?.status).toBe('INCOMPLETE');
   });
 });
