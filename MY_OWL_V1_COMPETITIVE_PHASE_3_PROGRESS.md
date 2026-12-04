@@ -41,8 +41,8 @@
 - COMP-18 reachability analysis: locally committed and reviewer-verified.
 - COMP-19 API impact graph: committed as `3985b5df`; focused validation and independent review passed.
 - COMP-20 incremental scanning: implemented and committed as `1b12b195`; focused validation and workspace TypeScript passed.
-- COMP-21 custom provider monitoring: implementation and focused validation complete locally; final independent security review and commit pending.
-- COMP-22 monorepo intelligence: not started.
+- COMP-21 custom provider monitoring: committed as `6ce9cfb2`; focused validation and independent security review passed.
+- COMP-22 monorepo intelligence: implementation and focused validation complete locally; final commit pending.
 - COMP-23 analysis performance: not started.
 - COMP-24 advanced intelligence integration: not started.
 
@@ -71,4 +71,13 @@
 - Validation: **43 tests passed** across five focused files; workspace `pnpm typecheck`, targeted ESLint, and `git diff --check` passed. Coverage includes source registration/authorization/health/scheduling, no customer side effects, DNS rebinding defenses, reserved and private address rejection, owner-rate-limit behavior despite forwarded IP changes, and pinning the connector lookup callback. Changed source and test modules are all under 500 lines.
 - Transport hardening: production HTTPS fetch pins the connection lookup to a validated public address while retaining the URL hostname for TLS certificate/SNI checks; every DNS answer is checked against blocked/special-use ranges, same-host redirects are re-resolved and revalidated, response headers cap at 16 KiB, body bytes cap at 5 MB, and request timeouts remain enforced. Admin request bodies cap at 8 KiB; source-admin attempts use fail-closed shared DB rate limits and successful registrations emit a safe ID-only audit event. Tests use injected local transports only; no custom source has been configured or fetched.
 - Operations gate: the valid owner credential has a shared fail-closed quota. Deployments must provision it as a high-entropy secret and apply ingress-level throttling for invalid credentials; untrusted forwarded addresses are not used to create rate-limit database keys.
+
+## COMP-22 — Bounded mixed-language monorepo package discovery
+
+- Added `discoverRepositoryWorkspace()` to `@apiproof/analyzers`; it converts already captured files into a validated `RepositoryWorkspace` without running package managers, resolving the network, or executing repository scripts.
+- Discovers npm `package.json`, Go `go.mod`, Python `pyproject.toml`, and requirements manifests. It preserves declared dependency sections/ranges and derives deterministic workspace edges for npm `workspace:` declarations and Go module/replacement relationships, including version-specific replacements.
+- Adds optional `workspacePackageId` references to the shared dependency contract and validates that each target belongs to the same repository workspace.
+- Completeness fails closed when the caller cannot prove the captured scope, a supported manifest/parser shape is malformed or unsupported, dependency evidence is omitted/ambiguous, or input/output limits are reached. Unsupported known formats (including Maven/Gradle, Cargo, Pipfile/setup.py/setup.cfg) remain explicit `INCOMPLETE` diagnostics.
+- Bounds sanitized input to 10,000 inspected entries and 500 diagnostics, package output to 20,000 packages, and total dependency evidence to 50,000. Source-language classification and local package lookups use indexed path/name maps rather than repeated whole-repository scans.
+- Focused tests: **14 passed** across three files, covering mixed TypeScript/Go/Python packages, local dependency edges, Go replacement precedence, malformed/unterminated/unsupported manifests, incomplete snapshots, unrelated files, schema cross-references, and resource bounds. Workspace `pnpm typecheck`, targeted ESLint, `git diff --check`, and independent COMP-22 review passed.
 

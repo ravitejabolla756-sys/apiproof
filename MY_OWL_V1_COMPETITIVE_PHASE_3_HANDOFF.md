@@ -2,13 +2,12 @@
 
 ## Current work
 
-The isolated `codex/v1-competitive-phase-3` worktree is based on Phase 2 checkpoint `d26e5ce54f500c792eaacc14f5c3b142630783fe`. COMP-17 implements bounded OpenAPI 3.0/3.1 comparison through provider file reads pinned to exact commit SHAs, validates path/blob evidence, reports parameter serialization changes and fails closed for unsupported or over-limit input. Thirteen contract tests and twelve GitHub provider tests pass; both affected package typechecks and targeted ESLint pass. Independent review follow-up is pending. See the progress report for scope and limitations.
+The isolated `codex/v1-competitive-phase-3` worktree is based on Phase 2 checkpoint `d26e5ce54f500c792eaacc14f5c3b142630783fe`. COMP-17 through COMP-21 are locally committed. COMP-21 custom provider monitoring is committed as `6ce9cfb2`; its 43 focused tests, workspace typecheck, targeted lint, and security review passed. COMP-22 adds bounded, fail-closed package discovery for npm, Go, and Python manifests with internal workspace edges; 14 focused tests, workspace typecheck, targeted lint, and independent review passed. Its local commit is the immediate next action. See the progress report for exact evidence and supported-format limits.
 
 ## Immediate next steps
 
-1. COMP-17 through COMP-20 are locally committed and validated; see the progress report for commit IDs and evidence.
-2. COMP-21 custom provider monitoring is implemented locally. Await the independent targeted security review, address any findings, then commit with the final validation evidence.
-3. Continue COMP-22 monorepo intelligence, COMP-23 analysis performance, and COMP-24 advanced intelligence integration as separate implementation/test/commit checkpoints.
+1. Commit the reviewed COMP-22 source, tests, and progress updates locally.
+2. Continue COMP-23 analysis performance and COMP-24 advanced intelligence integration as separate implementation/test/commit checkpoints.
 
 ## Security and release boundary
 
@@ -20,4 +19,8 @@ COMP-19 is committed as `3985b5df` with the previously recorded focused tests an
 
 ## COMP-21 local review checkpoint — 2026-12-04
 
-The monitor accepts only operator-registered custom sources with an exact hostname allowlist and a separate owner token. Generic source findings remain review-only and trigger no notifications or scans. The production HTTPS fetch path pins the connection to a validated public DNS address while preserving hostname TLS checks, same-host redirect revalidation, and bounded request/response sizes. Focused tests passed 43/43, workspace typecheck, targeted lint, and diff check passed. Configure the owner token as a high-entropy secret and use ingress-level throttling for invalid credentials. Independent follow-up security review is pending; no external source was fetched and no database beyond local disposable SQLite tests was used.
+The monitor accepts only operator-registered custom sources with an exact hostname allowlist and a separate owner token. Generic source findings remain review-only and trigger no notifications or scans. The production HTTPS fetch path pins the connection to a validated public DNS address while preserving hostname TLS checks, same-host redirect revalidation, and bounded request/response sizes. Focused tests passed 43/43, workspace typecheck, targeted lint, diff check, and independent security review passed. Configure the owner token as a high-entropy secret and use ingress-level throttling for invalid credentials. No external source was fetched and no database beyond local disposable SQLite tests was used.
+
+## COMP-22 local review checkpoint — 2026-12-04
+
+`discoverRepositoryWorkspace()` builds a deterministic package map from a caller-proven complete snapshot, captures declared npm/Go/Python dependencies, and links local npm workspace and Go module targets. Unsupported/ambiguous manifests, parser failures, unresolved local links, partial source scope, and resource-limit truncation produce `INCOMPLETE`. Validation passed: 14/14 focused tests, workspace typecheck, targeted ESLint, and diff check. Independent review findings for parser truncation, output bounds, and repeated scan complexity were addressed; final review found no remaining concrete issue.

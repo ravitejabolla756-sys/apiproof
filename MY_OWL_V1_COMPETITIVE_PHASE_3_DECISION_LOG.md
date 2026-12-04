@@ -31,3 +31,9 @@ Reason: a partial graph must not look like a complete impact explanation, and gr
 Decision: custom provider sources require exact deployment host allowlisting, public DNS validation with address pinning, and a separate owner token; their generic parser output is globally review-only and cannot trigger Slack notifications, provider rescans, or repository rescans.
 
 Reason: the shared source table has no workspace ownership model, and a generic source does not establish scanner applicability. Stable source IDs support multiple independent records for one provider without implying customer scope. The production fetch path pins HTTPS lookup to one validated DNS answer, rejects the full answer set if any address is non-public, preserves hostname-based TLS verification, and revalidates same-host redirects.
+
+## D6 — Build monorepo maps from captured, complete snapshots
+
+Decision: package discovery consumes caller-captured repository files and requires an explicit complete-snapshot assertion before it can return `COMPLETE`. It parses a bounded set of npm, Go, and Python manifests, emits local workspace edges only when identity is unambiguous, and returns `INCOMPLETE` for unsupported formats or evidence limits.
+
+Reason: package managers and repository scripts must not execute during discovery. Local dependency relationships are useful only when supported manifest evidence proves them; unsupported ecosystems and malformed or truncated input must remain visible instead of silently appearing absent.

@@ -18,6 +18,8 @@ export const WorkspacePackageSchema = z.strictObject({
     name: z.string().min(1).max(200),
     declaredVersion: z.string().max(200).nullable(),
     ecosystem: z.string().min(1).max(80),
+    declarations: z.array(z.strictObject({ section: z.string().min(1).max(100), range: z.string().max(200) })).max(20).optional(),
+    workspacePackageId: z.string().min(1).max(200).optional(),
   })).max(10_000),
 });
 export type WorkspacePackage = z.infer<typeof WorkspacePackageSchema>;
@@ -33,6 +35,11 @@ export const RepositoryWorkspaceSchema = z.strictObject({
     if (packageIds.has(pkg.id)) context.addIssue({ code: 'custom', path: ['packages', index, 'id'], message: 'Package IDs must be unique within a repository workspace.' });
     packageIds.add(pkg.id);
   });
+  workspace.packages.forEach((pkg, packageIndex) => pkg.dependencies.forEach((dependency, dependencyIndex) => {
+    if (dependency.workspacePackageId && !packageIds.has(dependency.workspacePackageId)) {
+      context.addIssue({ code: 'custom', path: ['packages', packageIndex, 'dependencies', dependencyIndex, 'workspacePackageId'], message: 'Workspace dependency target must exist in the same repository workspace.' });
+    }
+  }));
 });
 export type RepositoryWorkspace = z.infer<typeof RepositoryWorkspaceSchema>;
 
