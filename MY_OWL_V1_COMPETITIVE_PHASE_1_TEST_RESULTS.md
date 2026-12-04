@@ -34,4 +34,4 @@ The full seeded run reached **208 files passed, 3 skipped; 1,620 passed, 16 skip
 
 ## Scope note
 
-The latest single-worker full run reached **210 files passed, 3 skipped; 1,624 passed, 16 skipped and 19 TODO**. A parallel full run is invalid evidence because shared SQLite fixture files raced; it produced 413 setup/locking failures. The sequential run passed. The persistence/RLS static suite was rerun after session/policy hardening and passed **2 files, 5 tests**. These local checks do not replace hosted CI, disposable staging, real PostgreSQL evidence, live integration evidence or production approval.
+The latest single-worker full run reached **211 files passed, 3 skipped; 1,630 passed, 16 skipped and 19 TODO**. A parallel full run is invalid evidence because shared SQLite fixture files raced; it produced 413 setup/locking failures. The sequential run passed. The combined Phase 1 regression passed **6 files, 39 tests** after both implementation slices. These local checks do not replace hosted CI, disposable staging, real PostgreSQL evidence, live integration evidence or production approval.

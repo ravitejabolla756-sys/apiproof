@@ -51,7 +51,8 @@ Calendar and coverage projections are exposed only through existing protected re
 - Focused Phase 1/provider suite before persistence hardening: **5 files, 48 tests passed**.
 - Persistence and RLS static suite after hardening: **2 files, 5 tests passed**.
 - Phase 1 plus migration compatibility regression: **3 files, 28 tests passed**.
-- Full single-worker Vitest run before the final session/policy hardening: **210 files passed, 3 skipped; 1,624 passed, 16 skipped, 19 TODO**. The unconstrained parallel run is not valid evidence because shared SQLite fixtures raced (`MISSING_LOCAL_SEED_PASSWORD`/`EBUSY`); the sequential run passed.
+- Combined Phase 1 regression after both implementation slices: **6 files, 39 tests passed**.
+- Latest full single-worker Vitest run: **211 files passed, 3 skipped; 1,630 passed, 16 skipped, 19 TODO**. The unconstrained parallel run is not valid evidence because shared SQLite fixtures raced (`MISSING_LOCAL_SEED_PASSWORD`/`EBUSY`); the sequential run passed.
 - Repository-wide TypeScript: **PASS** (`pnpm typecheck`).
 - Repository-wide ESLint: **PASS**, zero warnings (`pnpm lint`).
 - Production build: **PASS**, Next.js compiled and generated 87 static pages.
