@@ -30,6 +30,8 @@ Production remains **NO-GO**. No Phase 2 result authorizes deployment, productio
 
 The snapshot schema now rejects contradictory `COMPLETE` evidence if a file in `requiredScope` is also marked skipped. Focused regression validation passed 53/53 tests across five files, with shared-package typecheck and targeted lint passing. The broader recipe-scoped static-analysis limitations and trusted PostgreSQL worker-context blockers remain as listed above.
 
+The red/green evaluator now independently binds snapshot `recipeId` to the digest-resolved recipe used by the live verifier. Mismatch produces `VERIFICATION_INCOMPLETE`. Commit `0c0a206fd40724d2851463565c29d04279e13e49`; focused 5-file suite passed 54/54, shared/web typechecks passed, targeted ESLint and diff check passed. No PostgreSQL migration or worker-context SQL was registered because migration IDs 024–027 remain unresolved and no disposable database approval/evidence is available.
+
 ## Proposal regression recovery recheck — 2026-12-04
 
 A focused rerun of `proposal-recovery`, `slack-outcomes`, and `proposal-baseline` produced 30 failed and 23 passed tests. All observed failures are blocked first by `MIGRATION_RECIPE_UNVERIFIED` for synthetic Stripe changes that have no digest-bound human-reviewed recipe. The failures are not fixed by manufacturing recipe approval or bypassing verification. A legitimate green proposal E2E requires an actually reviewed supported recipe and a snapshot that the analyzer proves complete. Worker PostgreSQL context remains blocked by unresolved authoritative migration IDs 024–027 and lack of disposable PostgreSQL evidence. No external or database writes were performed.

@@ -78,6 +78,13 @@ The full regression suite executed after the test-only seed prerequisite was res
 - Regression validation: 5 files, **53 tests passed** (`verification-v2`, `migration-verification-boundary`, `migration-proof`, `provider-rule-scope`, `verification-workspace`). `@apiproof/shared` typecheck, targeted ESLint, and `git diff --check` passed.
 - Change is local to the competitive Phase 2 branch; no publication or external actions.
 
+### Reviewed recipe identity binding — 2026-12-04
+
+- The red/green evaluator now compares snapshot `recipeId` with the independently resolved digest-bound recipe identity supplied by the live verifier. A mismatch returns `VERIFICATION_INCOMPLETE` with `SNAPSHOT_RECIPE_MISMATCH`.
+- Focused validation: 5 files, **54/54 tests passed**. Shared and web TypeScript checks passed; targeted ESLint and `git diff --check` passed.
+- Local commit: `0c0a206fd40724d2851463565c29d04279e13e49` (`fix: bind migration verification to reviewed recipe`). Worktree clean after commit.
+- Worker tenant-context design remains fail-closed. The repository still has unresolved migration-history identifiers 024–027 and no independently approved disposable PostgreSQL evidence; no worker SQL or migration was registered.
+
 ### Proposal regression recovery recheck — 2026-12-04
 
 - Reproduced the three previously identified suites: `proposal-recovery`, `slack-outcomes`, and `proposal-baseline`.

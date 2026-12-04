@@ -30,6 +30,12 @@ Decision: record documented TS/JS analyzer limitations separately from unresolve
 
 Reason: dynamic module behavior and the lack of whole-program analysis can leave affected operations undiscovered. The pipeline must remain unavailable until a recipe-scoped analyzer can rule them out.
 
+## D8 — Bind completeness evidence to the resolved recipe
+
+Decision: the red/green evaluator requires the live verifier's resolved recipe ID and rejects a snapshot that names another recipe as `VERIFICATION_INCOMPLETE`.
+
+Reason: evidence must not be allowed to define its own required scope or claim a different reviewed migration than the one authorizing the patch.
+
 ## D5 — Preserve the worker proposal blocker
 
 Decision: do not weaken the production worker authorization check.
