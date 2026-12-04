@@ -17,6 +17,7 @@
 - Phase 2 worker/SQLite focused regression: **47 passed, 2 skipped**. The two skips are the external PostgreSQL worker-role cases; no database was contacted. The process-local ephemeral seed credential remains non-persistent, and no SQLite `EBUSY` cleanup issue reproduced.
 - Root `pnpm typecheck` and `pnpm lint` passed. Root `pnpm build` passed using `.next-phase4-resume`: Next.js 15.5.29 generated **88/88** static pages; workspace and VS Code extension builds passed. Build-generated edits to `apps/web/next-env.d.ts` and `apps/web/tsconfig.json` were restored.
 - PostgreSQL fixture safety follow-up: destructive integration suites now require an explicit opt-in and accept only loopback connections to the dedicated `apiproof_security` database; role identifiers and SQL password literals are validated/escaped. Guard tests passed **4/4**. Actual PostgreSQL integration remained skipped because the local Docker engine is unavailable.
+- Fixture safety and handoff correction committed locally as `1361759f`.
 - Trusted worker tenant-context remains incomplete: current code checks the worker database role, but RLS-safe per-job tenant context and execution against the resolved migration/schema baseline still require approved database evidence. No database was contacted or changed.
 
 ## Implemented locally
