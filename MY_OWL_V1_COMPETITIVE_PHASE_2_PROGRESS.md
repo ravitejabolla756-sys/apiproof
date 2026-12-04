@@ -45,8 +45,22 @@
 - GitHub tree retrieval now carries the API `truncated` bit. Missing tree metadata fails closed. Existing file-count/byte bounds remain in force.
 - Because the current TS/JS analyzer documents unresolved dynamic/module/whole-program analysis limits, the integrated pipeline marks those snapshots `INCOMPLETE`; no successful migration is claimed.
 - Added regression cases for complete success-contract evidence, missing relevant files, affected files outside the retrieved scope, parser failures, truncated/resource-limited snapshots, SHA mismatch, remaining incompatibility, newly introduced incompatibility, and safely excluded documentation.
-- Focused validation after the recipe and proof-bundle binding refinements: **6 files, 50 tests passed** (`verification-v2`, `migration-verification-boundary`, `migration-proof`, `migration-recipe-library`, `provider-rule-scope`, and `github-live`). Workspace TypeScript: **PASS**. Targeted ESLint: **PASS**. `git diff --check`: **PASS**.
+- Focused validation after the recipe and proof-bundle binding refinements: **8 files, 56 tests passed** (`verification-v2`, `migration-verification-boundary`, `migration-proof`, `migration-recipe-library`, `provider-rule-scope`, `github-live`, `migration-lifecycle`, and `migration-list-contract`). Workspace TypeScript: **PASS**. Targeted ESLint: **PASS**. `git diff --check`: **PASS**.
 - Full sequential regression run after the final changes: all test files reached completion, but Vitest remained alive after printing file-level results and had to be interrupted; it emitted no aggregate totals. The captured output showed **36 failed tests across 9 suites**: `proposal-recovery` (10), `slack-outcomes` (15), `phase3-github-onboarding` (1), `phase1-production-integrity` (1), `proposal-baseline` (5), `web-backend` (1), `phase9a-first-run-ux` (1), `verification-workspace` (1), and `full-provider-pipeline.integration` (1). Proposal-related failures primarily use fixtures without verified recipes; the new fail-closed recipe boundary rejects them before remote writes. The remaining failures need fixture updates or independent diagnosis; no production guard was weakened. The ephemeral test credential prerequisite worked, and neither `MISSING_LOCAL_SEED_PASSWORD` nor SQLite `EBUSY` appeared. Since the runner did not emit a summary, aggregate pass/skip/todo counts are **not claimed**.
+
+
+### Migration dashboard completeness integration
+
+- Added an explicit `Verification Incomplete` lifecycle state for records whose persisted report or snapshot says analysis is incomplete; malformed reports remain `Verification Unavailable`.
+- The migrations API now returns only bounded completeness and limitation codes from schema-valid snapshot evidence. The client contract accepts the new state and preserves backward-compatible unavailable records.
+- The review workbench displays a warning and the first four bounded analysis limitation codes and does not label the patch execution-verified.
+- Regression coverage: **8 files, 56 tests passed** across the snapshot/proof and dashboard lifecycle/DTO contracts. Workspace TypeScript and targeted ESLint passed.
+
+### Trusted PostgreSQL worker context — unresolved integration boundary
+
+- Specialist review confirmed the current zero-argument bridge proves worker database identity only. The tenant-security candidate SQL and RLS policy remain session-membership-bound, and the PostgreSQL integration fixture does not exercise worker tenant reads/writes or lease-scoped access.
+- A generic worker-set GUC or membership-only bridge would let a trusted worker role choose an arbitrary tenant. The safe design is narrow database-owned worker operations that derive workspace/requester/repository from a locked active job, check its lease and state transition, and grant only the required `EXECUTE` privileges.
+- Candidate security SQL is explicitly unregistered and migration history `024–027` is unresolved. No worker-context code or SQL was added; registering or applying this contract would be unsafe before approved disposable-database evidence and migration-ID reconciliation.
 
 The full regression suite executed after the test-only seed prerequisite was resolved with an ephemeral process-local random value. Its failures expose stale proposal fixtures that do not supply verified recipes; production remains fail-closed. No remote actions were performed.
 

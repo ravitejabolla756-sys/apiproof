@@ -4,7 +4,7 @@
 
 **PARTIAL LOCAL CHECKPOINT — production completion is blocked.**
 
-The migration engine has a versioned, digest-bound recipe boundary and a deterministic patch adapter. The migration verifier now derives baseline and post-patch compatibility proofs from the exact bounded snapshot, compares other reviewed changes for newly introduced incompatibilities, binds the proof to a verified recipe and commit SHA, and refuses verification when the analysis scope is incomplete. The branch is local-only and has not been published.
+The migration engine has a versioned, digest-bound recipe boundary and a deterministic patch adapter. The migration dashboard now displays incomplete analysis distinctly and carries only bounded completeness limitation codes from validated snapshot evidence. The migration verifier now derives baseline and post-patch compatibility proofs from the exact bounded snapshot, compares other reviewed changes for newly introduced incompatibilities, binds the proof to a verified recipe and commit SHA, and refuses verification when the analysis scope is incomplete. The branch is local-only and has not been published.
 
 ## Remaining blockers
 

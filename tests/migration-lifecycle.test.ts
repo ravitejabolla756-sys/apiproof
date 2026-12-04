@@ -24,4 +24,16 @@ describe('migration lifecycle wording', () => {
     expect(getMigrationLifecycleState({ status: 'verified', verificationReport: report, hasPullRequest: true, pullRequestState: 'merged' })).toBe('Pull Request Merged');
     expect(getMigrationLifecycleState({ status: 'pr_created', hasPullRequest: true, pullRequestState: null })).toBe('Pull Request State Unavailable');
   });
+
+  it('keeps incomplete analysis distinct from unavailable execution', () => {
+    expect(getMigrationLifecycleState({
+      status: 'verification_unavailable',
+      verificationReport: JSON.stringify({
+        report: { status: 'VERIFICATION_INCOMPLETE' },
+        snapshotEvidence: { completeness: 'INCOMPLETE' },
+      }),
+    })).toBe('Verification Incomplete');
+    expect(getMigrationLifecycleState({ status: 'verification_unavailable', verificationReport: '{bad json' }))
+      .toBe('Verification Unavailable');
+  });
 });

@@ -2,7 +2,9 @@ export type MigrationLifecycleState =
   | 'Migration Planned'
   | 'Verification Pending'
   | 'Verification Passed'
+  | 'Verification Incomplete'
   | 'Verification Failed'
+  | 'Verification Unavailable'
   | 'Draft PR Created'
   | 'Pull Request Open'
   | 'Pull Request Closed'
@@ -31,6 +33,8 @@ export interface MigrationListItem {
   lifecycle_state: MigrationLifecycleState;
   pr_state: string | null;
   execution_verified: boolean;
+  analysis_completeness: 'COMPLETE' | 'INCOMPLETE' | 'FAILED' | null;
+  analysis_limitations: string[];
 }
 
 const MAX_ITEMS = 1024;
@@ -79,11 +83,20 @@ function parseItem(value: unknown): MigrationListItem | undefined {
   const lifecycleState = row.lifecycle_state;
   const prState = nullableText(row.pr_state, 64);
   const executionVerified = row.execution_verified;
-  const validLifecycle = lifecycleState === 'Migration Planned' || lifecycleState === 'Verification Pending' || lifecycleState === 'Verification Passed' || lifecycleState === 'Verification Failed' || lifecycleState === 'Draft PR Created' || lifecycleState === 'Pull Request Open' || lifecycleState === 'Pull Request Closed' || lifecycleState === 'Pull Request Merged' || lifecycleState === 'Pull Request State Unavailable';
+  const analysisCompleteness = row.analysis_completeness === null || row.analysis_completeness === undefined
+    ? null
+    : row.analysis_completeness === 'COMPLETE' || row.analysis_completeness === 'INCOMPLETE' || row.analysis_completeness === 'FAILED'
+      ? row.analysis_completeness : undefined;
+  const analysisLimitations = row.analysis_limitations === undefined ? []
+    : Array.isArray(row.analysis_limitations) && row.analysis_limitations.length <= 32
+      && row.analysis_limitations.every((item) => typeof item === 'string' && item.length <= 256)
+      ? row.analysis_limitations as string[] : undefined;
+  const validLifecycle = lifecycleState === 'Migration Planned' || lifecycleState === 'Verification Pending' || lifecycleState === 'Verification Passed' || lifecycleState === 'Verification Incomplete' || lifecycleState === 'Verification Failed' || lifecycleState === 'Verification Unavailable' || lifecycleState === 'Draft PR Created' || lifecycleState === 'Pull Request Open' || lifecycleState === 'Pull Request Closed' || lifecycleState === 'Pull Request Merged' || lifecycleState === 'Pull Request State Unavailable';
   if (!id || !findingId || !repositoryId || !planId || !status || !patchDiff || !patchDigest || !createdAt || !findingTitle || !symbol || !filePath || lineNumber === undefined || !changeId || !repoName || !repoFullName || (row.pr_number !== null && prNumber === undefined) || prUrl === undefined || branchName === undefined || !validLifecycle || prState === undefined || typeof executionVerified !== 'boolean') return undefined;
   if (prUrl !== null && !/^https:\/\//i.test(prUrl)) return undefined;
   const normalizedPrNumber: number | null = prNumber ?? null;
-  return { id, finding_id: findingId, repository_id: repositoryId, plan_id: planId, status, patch_diff: patchDiff, patch_digest: patchDigest, created_at: createdAt, finding_title: findingTitle, symbol, file_path: filePath, line_number: lineNumber, change_id: changeId, repo_name: repoName, repo_full_name: repoFullName, pr_number: normalizedPrNumber, pr_url: prUrl, branch_name: branchName, lifecycle_state: lifecycleState as MigrationLifecycleState, pr_state: prState, execution_verified: executionVerified };
+  if (analysisCompleteness === undefined || analysisLimitations === undefined) return undefined;
+  return { id, finding_id: findingId, repository_id: repositoryId, plan_id: planId, status, patch_diff: patchDiff, patch_digest: patchDigest, created_at: createdAt, finding_title: findingTitle, symbol, file_path: filePath, line_number: lineNumber, change_id: changeId, repo_name: repoName, repo_full_name: repoFullName, pr_number: normalizedPrNumber, pr_url: prUrl, branch_name: branchName, lifecycle_state: lifecycleState as MigrationLifecycleState, pr_state: prState, execution_verified: executionVerified, analysis_completeness: analysisCompleteness, analysis_limitations: analysisLimitations };
 }
 
 export function parseMigrationListResponse(value: unknown): MigrationListItem[] | undefined {

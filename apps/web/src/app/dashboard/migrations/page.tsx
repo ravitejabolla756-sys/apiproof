@@ -115,7 +115,7 @@ export default function MigrationsWorkbenchPage() {
 
                 <div className="flex items-center gap-3">
                   <StatusPill
-                    status={mig.lifecycle_state === 'Verification Passed' || mig.lifecycle_state === 'Pull Request Merged' ? 'verified' : mig.lifecycle_state === 'Verification Failed' || mig.lifecycle_state === 'Pull Request Closed' ? 'warning' : mig.lifecycle_state === 'Draft PR Created' || mig.lifecycle_state === 'Pull Request Open' ? 'pr_created' : mig.lifecycle_state === 'Pull Request State Unavailable' ? 'neutral' : 'detected'}
+                    status={mig.lifecycle_state === 'Verification Passed' || mig.lifecycle_state === 'Pull Request Merged' ? 'verified' : mig.lifecycle_state === 'Verification Failed' || mig.lifecycle_state === 'Verification Incomplete' || mig.lifecycle_state === 'Verification Unavailable' || mig.lifecycle_state === 'Pull Request Closed' ? 'warning' : mig.lifecycle_state === 'Draft PR Created' || mig.lifecycle_state === 'Pull Request Open' ? 'pr_created' : mig.lifecycle_state === 'Pull Request State Unavailable' ? 'neutral' : 'detected'}
                     label={mig.lifecycle_state || 'Verification Pending'}
                   />
                   {mig.pr_number && (
@@ -139,18 +139,25 @@ export default function MigrationsWorkbenchPage() {
                 </div>
 
                 {/* VERIFICATION INSPECTOR ON RIGHT (40%) */}
-                <div className="lg:col-span-5 bg-[#EEF7F2] rounded-[24px] border border-[#D1EBE0] p-5 space-y-4 flex flex-col justify-between">
+                <div className={`lg:col-span-5 rounded-[24px] border p-5 space-y-4 flex flex-col justify-between ${mig.lifecycle_state === 'Verification Incomplete' ? 'bg-amber-50 border-amber-200' : 'bg-[#EEF7F2] border-[#D1EBE0]'}`}>
                   <div className="space-y-1">
-                    <div className="text-xs font-semibold uppercase tracking-wider text-emerald-950 flex items-center gap-1.5">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600" /> Verification Invariants
+                    <div className={`text-xs font-semibold uppercase tracking-wider flex items-center gap-1.5 ${mig.lifecycle_state === 'Verification Incomplete' ? 'text-amber-950' : 'text-emerald-950'}`}>
+                      <CheckCircle2 className={`w-4 h-4 ${mig.lifecycle_state === 'Verification Incomplete' ? 'text-amber-700' : 'text-emerald-600'}`} /> Verification Invariants
                     </div>
-                    <p className="text-[11px] text-emerald-800">
+                    <p className={`text-[11px] ${mig.lifecycle_state === 'Verification Incomplete' ? 'text-amber-900' : 'text-emerald-800'}`}>
                       {mig.execution_verified
                         ? 'All four verification gates executed successfully.'
+                        : mig.lifecycle_state === 'Verification Incomplete'
+                        ? 'Compatibility analysis did not cover the full required scope. This migration cannot be verified or proposed yet.'
                         : mig.lifecycle_state === 'Verification Failed'
                         ? 'Verification failed. Review the recorded failure before retrying.'
                         : 'Successful execution evidence is not available. Verification is required before Draft PR proposal.'}
                     </p>
+                    {mig.lifecycle_state === 'Verification Incomplete' && mig.analysis_limitations.length > 0 && (
+                      <ul aria-label="Analysis limitations" className="list-disc pl-5 text-[11px] text-amber-900 space-y-1">
+                        {mig.analysis_limitations.slice(0, 4).map((limitation) => <li key={limitation}>{limitation}</li>)}
+                      </ul>
+                    )}
                   </div>
 
                   <div className="space-y-2 text-xs">

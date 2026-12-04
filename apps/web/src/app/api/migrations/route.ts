@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { formatCanonicalMigrationBranch } from '@apiproof/core';
+import { VerificationSnapshotEvidenceSchema } from '@apiproof/shared';
 import { extractSessionId, getCurrentUser } from '@/lib/server/auth';
 import { getDatabase } from '@/lib/server/db';
 import { withPostgresTenantContext } from '@/lib/server/db/postgres-tenant-context.js';
@@ -45,6 +46,7 @@ export async function GET(req: Request) {
   const mapped = (migrations as Array<Record<string, unknown>>).map((m) => ({
     ...m,
     execution_verified: hasExecutionVerifiedMigrationEvidence(m.verification_report),
+    ...analysisEvidence(m.verification_report),
     lifecycle_state: getMigrationLifecycleState({
       status: typeof m.status === 'string' ? m.status : null,
       verificationReport: typeof m.verification_report === 'string' ? m.verification_report : null,
@@ -57,4 +59,21 @@ export async function GET(req: Request) {
   }));
 
   return NextResponse.json({ migrations: mapped }, { headers: PRIVATE_NO_STORE_HEADERS });
+}
+
+function analysisEvidence(raw: unknown): { analysis_completeness: 'COMPLETE' | 'INCOMPLETE' | 'FAILED' | null; analysis_limitations: string[] } {
+  if (typeof raw !== 'string') return { analysis_completeness: null, analysis_limitations: [] };
+  try {
+    const wrapper = JSON.parse(raw) as { report?: { status?: unknown }; snapshotEvidence?: unknown; analysisStatus?: unknown };
+    const snapshot = VerificationSnapshotEvidenceSchema.safeParse(wrapper.snapshotEvidence);
+    const completeness = snapshot.success ? snapshot.data.completeness
+      : wrapper.report?.status === 'VERIFICATION_INCOMPLETE' || wrapper.analysisStatus === 'INCOMPLETE' ? 'INCOMPLETE'
+        : wrapper.report?.status === 'VERIFICATION_FAILED' ? 'FAILED' : null;
+    const limitations = snapshot.success
+      ? [...new Set([...snapshot.data.unresolvedLimitations, ...snapshot.data.limitations])].slice(0, 32)
+      : [];
+    return { analysis_completeness: completeness, analysis_limitations: limitations };
+  } catch {
+    return { analysis_completeness: null, analysis_limitations: [] };
+  }
 }

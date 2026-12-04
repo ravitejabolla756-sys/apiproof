@@ -2,6 +2,7 @@ export type MigrationLifecycleState =
   | 'Migration Planned'
   | 'Verification Pending'
   | 'Verification Passed'
+  | 'Verification Incomplete'
   | 'Verification Failed'
   | 'Verification Unavailable'
   | 'Draft PR Created'
@@ -46,6 +47,7 @@ export function getMigrationLifecycleState(input: {
   if (input.verificationJobStatus === 'pending' || input.verificationJobStatus === 'processing') return 'Verification Pending';
   if (input.verificationJobStatus === 'execution_unavailable') return 'Verification Unavailable';
   if (input.status === 'pr_created') return 'Pull Request State Unavailable';
+  if (input.status === 'verification_unavailable' && hasIncompleteAnalysis(input.verificationReport)) return 'Verification Incomplete';
   if (input.status === 'verification_failed') return 'Verification Failed';
   if (input.status === 'verification_unavailable') return 'Verification Unavailable';
   if (input.status === 'verified' && hasExecutionVerifiedEvidence(input.verificationReport)) {
@@ -53,6 +55,18 @@ export function getMigrationLifecycleState(input: {
   }
   if (input.status === 'planned' || input.status === 'verified') return 'Verification Pending';
   return 'Migration Planned';
+}
+
+function hasIncompleteAnalysis(raw: unknown): boolean {
+  if (typeof raw !== 'string' || raw.length === 0) return false;
+  try {
+    const wrapper = JSON.parse(raw) as { report?: { status?: unknown }; snapshotEvidence?: { completeness?: unknown }; analysisStatus?: unknown };
+    return wrapper.report?.status === 'VERIFICATION_INCOMPLETE'
+      || wrapper.snapshotEvidence?.completeness === 'INCOMPLETE'
+      || wrapper.analysisStatus === 'INCOMPLETE';
+  } catch {
+    return false;
+  }
 }
 
 export function hasExecutionVerifiedMigrationEvidence(raw: unknown): boolean {

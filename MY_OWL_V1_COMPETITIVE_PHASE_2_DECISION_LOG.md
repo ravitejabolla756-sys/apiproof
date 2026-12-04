@@ -35,3 +35,9 @@ Reason: dynamic module behavior and the lack of whole-program analysis can leave
 Decision: do not weaken the production worker authorization check.
 
 Reason: the worker path currently calls proposal creation without the session/database context that production proposal authorization requires. Passing a synthetic session or bypassing the check would violate the security boundary.
+
+## D7 — Bind worker tenant access to the claimed database job
+
+Decision: do not authorize worker tenant access through arbitrary user/workspace GUCs or a generic worker-membership bridge. Use narrow database-owned operations that derive scope from a locked active job and validate requester, workspace, lease, and state transitions.
+
+Reason: the worker identity bridge authenticates a worker database role but does not itself constrain which tenant the worker can access. The current candidate RLS policy requires a user session. Migration history 024–027 is unresolved, so the candidate SQL remains unregistered until authoritative migration evidence exists.
