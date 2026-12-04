@@ -16,6 +16,8 @@
 - Final full Vitest: **227 files passed, 3 skipped; 1,739 passed, 16 skipped, 19 todo, zero failures**. The run used four workers and scoped local permissions for loopback and a temporary Windows junction. PostgreSQL integration remained skipped with all database connection variables unset.
 - Phase 2 worker/SQLite focused regression: **47 passed, 2 skipped**. The two skips are the external PostgreSQL worker-role cases; no database was contacted. The process-local ephemeral seed credential remains non-persistent, and no SQLite `EBUSY` cleanup issue reproduced.
 - Root `pnpm typecheck` and `pnpm lint` passed. Root `pnpm build` passed using `.next-phase4-resume`: Next.js 15.5.29 generated **88/88** static pages; workspace and VS Code extension builds passed. Build-generated edits to `apps/web/next-env.d.ts` and `apps/web/tsconfig.json` were restored.
+- PostgreSQL fixture safety follow-up: destructive integration suites now require an explicit opt-in and accept only loopback connections to the dedicated `apiproof_security` database; role identifiers and SQL password literals are validated/escaped. Guard tests passed **4/4**. Actual PostgreSQL integration remained skipped because the local Docker engine is unavailable.
+- Trusted worker tenant-context remains incomplete: current code checks the worker database role, but RLS-safe per-job tenant context and execution against the resolved migration/schema baseline still require approved database evidence. No database was contacted or changed.
 
 ## Implemented locally
 
@@ -44,7 +46,7 @@
 - Complete regression: **221 files passed, 3 skipped; 1,713 tests passed, 16 skipped, 19 todo, zero failed**. PostgreSQL role integration was skipped with `TEST_POSTGRES_ADMIN_URL` empty; no database was contacted.
 - Full `pnpm typecheck`, `pnpm lint`, and `pnpm build` passed at the earlier checkpoint. See the dated checkpoint above for updated results.
 - Trusted PostgreSQL worker authorization remains externally unverified. Its local HMAC and SQLite tests passed **25/25**; the PostgreSQL-only integration remains gated on an approved disposable database.
-- Latest local changes after that commit include the compatibility empty-IR fix and fixture alignment; see current branch HEAD after the next focused regression checkpoint.
+- Compatibility empty-IR handling and fixture alignment are included in the integrated Phase 4 history and covered by the full regression checkpoint above.
 
 ### COMP-26 — Read-only local MCP server
 
@@ -56,7 +58,7 @@
 
 ## Phase 4 tasks completed locally
 
-- COMP-25 through COMP-32 have local implementations. Final COMP-31/32 source and handoff updates are in the current worktree commit.
+- COMP-25 through COMP-32 have local implementations. The handoff records the current committed evidence; the branch remains local and unpublished.
 
 ### COMP-30 — Repository compatibility policies
 

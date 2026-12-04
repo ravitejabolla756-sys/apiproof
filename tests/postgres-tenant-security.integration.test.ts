@@ -2,8 +2,12 @@ import { readFile } from 'node:fs/promises';
 import { describe, expect, it, beforeAll, afterAll } from 'vitest';
 import { PostgresDatabaseAdapter } from '../apps/web/src/lib/server/db/postgres-adapter.js';
 import { withPostgresTenantContext } from '../apps/web/src/lib/server/db/postgres-tenant-context.js';
+import { requireDisposablePostgresTarget } from './helpers/postgres-test-safety.js';
 
-const adminUrl = process.env.TEST_POSTGRES_ADMIN_URL;
+const adminUrl = requireDisposablePostgresTarget(
+  process.env.TEST_POSTGRES_ADMIN_URL,
+  process.env.APIPROOF_ALLOW_DESTRUCTIVE_POSTGRES_TESTS,
+);
 const enabled = Boolean(adminUrl);
 const suite = enabled ? describe : describe.skip;
 
@@ -11,6 +15,8 @@ const appRole = process.env.TEST_POSTGRES_APP_ROLE ?? 'apiproof_ci_app';
 const appPassword = process.env.TEST_POSTGRES_APP_PASSWORD ?? 'apiproof-ci-app-password';
 const migratorRole = process.env.TEST_POSTGRES_MIGRATOR_ROLE ?? 'apiproof_ci_migrator';
 const migratorPassword = process.env.TEST_POSTGRES_MIGRATOR_PASSWORD ?? 'apiproof-ci-migrator-password';
+const rolePattern = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
+const sqlLiteral = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
 const appConnectionString = (base: string, role: string, password: string): string => {
   const url = new URL(base);
@@ -62,13 +68,16 @@ suite('PostgreSQL tenant security', () => {
   let migrator: PostgresDatabaseAdapter;
 
   beforeAll(async () => {
+    if (!rolePattern.test(appRole) || !rolePattern.test(migratorRole) || appRole === migratorRole) {
+      throw new Error('TEST_POSTGRES_ROLE_CONFIGURATION_INVALID');
+    }
     admin = new PostgresDatabaseAdapter(adminUrl ?? '');
     await admin.query(`DROP SCHEMA IF EXISTS apiproof_security CASCADE`);
     await admin.query(`DROP TABLE IF EXISTS workspace_usage, workspace_subscriptions, pull_requests, migrations, findings, scans, github_scan_requests, github_installations, repositories, workspace_members, sessions, workspaces, users, _apiproof_migrations CASCADE`);
     await admin.query(`DROP ROLE IF EXISTS ${appRole}`);
     await admin.query(`DROP ROLE IF EXISTS ${migratorRole}`);
-    await admin.query(`CREATE ROLE ${appRole} LOGIN PASSWORD '${appPassword}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS`);
-    await admin.query(`CREATE ROLE ${migratorRole} LOGIN PASSWORD '${migratorPassword}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS`);
+    await admin.query(`CREATE ROLE ${appRole} LOGIN PASSWORD ${sqlLiteral(appPassword)} NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS`);
+    await admin.query(`CREATE ROLE ${migratorRole} LOGIN PASSWORD ${sqlLiteral(migratorPassword)} NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS`);
     await admin.query(fixtureSchema);
     await seed(admin);
     const migrationSql = await readFile(new URL('../docs/postgres-tenant-security-migration.sql', import.meta.url), 'utf8');

@@ -93,6 +93,7 @@ jobs:
 
     env:
       NODE_ENV: test
+      APIPROOF_ALLOW_DESTRUCTIVE_POSTGRES_TESTS: 'true'
       TEST_POSTGRES_ADMIN_URL: postgresql://postgres:ci-postgres-admin-password-only@127.0.0.1:5432/apiproof_security
       TEST_POSTGRES_APP_ROLE: apiproof_ci_app
       TEST_POSTGRES_APP_PASSWORD: apiproof-ci-app-password

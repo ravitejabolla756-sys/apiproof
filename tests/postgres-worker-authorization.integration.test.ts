@@ -1,8 +1,12 @@
 import { describe, expect, it, beforeAll, afterAll } from 'vitest';
 import { PostgresDatabaseAdapter } from '../apps/web/src/lib/server/db/postgres-adapter.js';
 import { assertWorkerDatabaseAuthorization } from '../apps/web/src/lib/server/db/postgres-worker-authorization.js';
+import { requireDisposablePostgresTarget } from './helpers/postgres-test-safety.js';
 
-const adminUrl = process.env.TEST_POSTGRES_ADMIN_URL;
+const adminUrl = requireDisposablePostgresTarget(
+  process.env.TEST_POSTGRES_ADMIN_URL,
+  process.env.APIPROOF_ALLOW_DESTRUCTIVE_POSTGRES_TESTS,
+);
 const enabled = Boolean(adminUrl);
 const suite = enabled ? describe : describe.skip;
 const appRole = process.env.TEST_POSTGRES_APP_ROLE ?? 'apiproof_ci_app';
@@ -22,6 +26,8 @@ function assertRoleName(role: string): void {
   if (!rolePattern.test(role)) throw new Error('INVALID_TEST_ROLE_NAME');
 }
 
+const sqlLiteral = (value: string) => `'${value.replaceAll("'", "''")}'`;
+
 suite('PostgreSQL worker database authorization', () => {
   let admin: PostgresDatabaseAdapter;
   let app: PostgresDatabaseAdapter;
@@ -35,8 +41,8 @@ suite('PostgreSQL worker database authorization', () => {
     await admin.query('DROP SCHEMA IF EXISTS apiproof_security CASCADE');
     await admin.query(`DROP ROLE IF EXISTS ${appRole}`);
     await admin.query(`DROP ROLE IF EXISTS ${workerRole}`);
-    await admin.query(`CREATE ROLE ${appRole} LOGIN PASSWORD '${appPassword}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS`);
-    await admin.query(`CREATE ROLE ${workerRole} LOGIN PASSWORD '${workerPassword}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS`);
+    await admin.query(`CREATE ROLE ${appRole} LOGIN PASSWORD ${sqlLiteral(appPassword)} NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS`);
+    await admin.query(`CREATE ROLE ${workerRole} LOGIN PASSWORD ${sqlLiteral(workerPassword)} NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS`);
     await admin.query(`
       CREATE SCHEMA apiproof_security;
       CREATE FUNCTION apiproof_security.has_trusted_worker_identity()

@@ -25,3 +25,10 @@ The hosted fixture creates synthetic `apiproof_ci_app` and
 for this isolated boundary only; it does not prove production role provisioning,
 all worker query paths, migration-history compatibility, or hosted operational
 readiness.
+
+The PostgreSQL integration suites perform destructive fixture setup. They now
+require `APIPROOF_ALLOW_DESTRUCTIVE_POSTGRES_TESTS=true` and reject any
+`TEST_POSTGRES_ADMIN_URL` that is not loopback and names the dedicated
+`apiproof_security` test database. The CI job sets this opt-in only alongside
+its disposable PostgreSQL service. Do not point these suites at staging or
+production.
