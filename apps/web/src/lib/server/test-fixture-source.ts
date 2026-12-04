@@ -10,7 +10,9 @@ export function createSyntheticTestFixtureFiles(repositoryName: string): Map<str
   return new Map([
     ['package.json', JSON.stringify({
       name: repositoryName,
-      dependencies: { stripe: '^16.0.0', twilio: '^3.80.0' },
+      // Keep this synthetic fixture inside the reviewed coupon-removal cohort
+      // (>=17 <18); older v16 fixtures correctly produce no affected finding.
+      dependencies: { stripe: '^17.0.0', twilio: '^3.80.0' },
     }, null, 2)],
     ['src/billing.ts', `import Stripe from 'stripe';
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
@@ -26,6 +28,6 @@ export async function createCustomerSubscription(customerId: string, priceId: st
 }
 
 `],
-    ['pnpm-lock.yaml', "lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies:\n      stripe:\n        specifier: ^16.0.0\n        version: 16.12.0\n      twilio:\n        specifier: ^3.80.0\n        version: 3.84.0\n"],
+    ['pnpm-lock.yaml', "lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies:\n      stripe:\n        specifier: ^17.0.0\n        version: 17.0.0\n      twilio:\n        specifier: ^3.80.0\n        version: 3.84.0\n"],
   ]);
 }

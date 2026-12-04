@@ -25,7 +25,17 @@
 - Unclassified, unreadable, hidden, unsupported or over-budget paths are reported as limitations and force incomplete analysis. `.git` and `node_modules` are omitted by explicit policy.
 - Local scan performs no network calls and reports the shared engine's no-external-AI privacy contract.
 - Validation: bounded snapshot and end-to-end CLI suites passed **4/4**; CLI package typecheck and changed-file ESLint passed.
-- COMP-25 is implemented locally; commit is pending final package build and review.
+- COMP-25 is implemented and committed locally as `ea63340881c84c8c9182a8dc37eac81d7a77fd2c`.
+
+### Regression recovery and worker-context review
+
+- A full-suite failure exposed an empty-IR identity guard defect: a provider discovered from a manifest but with no detected usages was incorrectly treated as foreign-provider IR. The guard now rejects mixed or nonmatching nonempty IR while allowing an empty usage set to be evaluated using the existing completeness/version gates.
+- The shared synthetic Stripe fixture declared SDK `^16`/16.12 while tests exercised the reviewed `>=17 <18` coupon-removal rule. The fixture now uses `^17`/17.0.0; rule scope was not broadened.
+- Validation: normalized compatibility **4/4**, provider worker **9/9**, legacy scan suite **17/17**, migration/onboarding/first-run/Slack/backend suites **73/73**, OpenAPI resource-budget case **1/1**.
+- Complete regression: **221 files passed, 3 skipped; 1,713 tests passed, 16 skipped, 19 todo, zero failed**. PostgreSQL role integration was skipped with `TEST_POSTGRES_ADMIN_URL` empty; no database was contacted.
+- Full `pnpm typecheck`, `pnpm lint`, and `pnpm build` passed. Next.js generated local config edits during build; those tool-only edits were restored, leaving only intended source changes.
+- Trusted PostgreSQL worker authorization remains externally unverified. Its local HMAC and SQLite tests passed **25/25**; the PostgreSQL-only integration remains gated on an approved disposable database.
+- Latest local changes after that commit include the compatibility empty-IR fix and fixture alignment; see current branch HEAD after the next focused regression checkpoint.
 
 ## Remaining Phase 4 tasks
 

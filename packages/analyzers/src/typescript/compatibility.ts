@@ -222,7 +222,7 @@ export function evaluateNormalizedCompatibility(input: NormalizedCompatibilityIn
   const packageNames = new Set(input.usageIR.map((usage) => usage.packageName).filter((packageName): packageName is string => Boolean(packageName)));
   const resolvedVersions = new Set(input.usageIR.map((usage) => usage.resolvedVersion).filter((version): version is string => Boolean(version)));
   const declaredVersions = new Set(input.usageIR.map((usage) => usage.declaredVersion).filter((version): version is string => Boolean(version)));
-  if (providerIds.size > 1 || [...providerIds][0] !== input.providerId) throw new Error('COMPATIBILITY_IR_PROVIDER_MISMATCH');
+  if (providerIds.size > 1 || (providerIds.size === 1 && !providerIds.has(input.providerId))) throw new Error('COMPATIBILITY_IR_PROVIDER_MISMATCH');
   const resolvedVersion = input.resolvedVersion !== undefined ? input.resolvedVersion : resolvedVersions.size === 1 ? [...resolvedVersions][0] ?? null : null;
   const declaredVersion = input.declaredVersion !== undefined ? input.declaredVersion : declaredVersions.size === 1 ? [...declaredVersions][0] ?? null : null;
   return evaluateCompatibility({

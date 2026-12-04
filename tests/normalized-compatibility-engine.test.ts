@@ -31,6 +31,16 @@ describe('normalized IR compatibility bridge', () => {
     expect(() => evaluateNormalizedCompatibility({ providerId: 'openai', usageIR: [first, second] }, COMPATIBILITY_FIXTURES[0], policy)).toThrow('COMPATIBILITY_IR_PROVIDER_MISMATCH');
   });
 
+  it('evaluates a discovered provider with no usage without treating empty IR as an identity mismatch', () => {
+    const complete = evaluateNormalizedCompatibility({ providerId: 'openai', usageIR: [], resolvedVersion: '4.2.0', versionSource: 'lockfile', completeEvidence: true }, COMPATIBILITY_FIXTURES[0], policy);
+    expect(complete.status).toBe('NOT_AFFECTED');
+    expect(complete.reasonCodes).toContain('CHANGED_API_NOT_USED');
+
+    const incomplete = evaluateNormalizedCompatibility({ providerId: 'openai', usageIR: [], resolvedVersion: '4.2.0', versionSource: 'lockfile', completeEvidence: false }, COMPATIBILITY_FIXTURES[0], policy);
+    expect(incomplete.status).toBe('NEEDS_REVIEW');
+    expect(incomplete.reasonCodes).toContain('NO_AFFIRMATIVE_USAGE_MATCH');
+  });
+
   it('matches literal API-version evidence and rejects a different version', () => {
     const configured = normalizeCompatibilityUsage({
       id: 'stripe-configured-client', providerId: 'stripe', packageName: 'stripe', apiVersion: '2024-10-01',
