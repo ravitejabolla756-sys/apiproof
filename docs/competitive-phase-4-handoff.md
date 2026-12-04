@@ -18,6 +18,7 @@
 
 ## Verification evidence
 
+- Snapshot-scope follow-up: focused verification/migration/proof suites **47 passed, zero failures**; `@apiproof/web` typecheck and changed-file ESLint passed. Recipe scope now excludes VCS/dependency-directory manifests before declaring application dependencies; `FAILED` and insufficient-dependency evidence cannot produce a passing red/green result.
 - Focused policy/export/MCP/VS Code/bounded-persistence regression: **18 passed, zero failures**.
 - Full Vitest: **226 files passed, 3 skipped; 1,735 passed, 16 skipped, 19 todo, zero failures**.
 - Root `pnpm typecheck`: passed.

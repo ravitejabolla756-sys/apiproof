@@ -37,6 +37,9 @@ export const VerificationSnapshotEvidenceSchema = z.strictObject({
   if (snapshot.completeness === 'COMPLETE' && (snapshot.retrievalTruncated || snapshot.parserFailures.length || snapshot.inaccessibleFiles.length || snapshot.dependencyEvidence !== 'SUFFICIENT' || snapshot.unresolvedLimitations.length)) {
     ctx.addIssue({ code: 'custom', message: 'A complete snapshot cannot contain unresolved analysis gaps.' });
   }
+  if (snapshot.completeness === 'FAILED' && snapshot.unresolvedLimitations.length === 0) {
+    ctx.addIssue({ code: 'custom', message: 'A failed snapshot must identify at least one unresolved analysis failure.' });
+  }
   const required = new Set(snapshot.requiredScope);
   const skipped = new Set(snapshot.skippedFiles);
   const observed = new Set(snapshot.analyzedFiles);

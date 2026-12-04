@@ -73,6 +73,19 @@ describe('provider-neutral red/green verification', () => {
     }
   });
 
+  it('fails closed when dependency evidence is insufficient or analysis failed', () => {
+    const insufficient = evaluateRedGreenVerification(base({
+      snapshotEvidence: snapshot({ completeness: 'INCOMPLETE', dependencyEvidence: 'INSUFFICIENT', dependencyVersions: [], unresolvedLimitations: ['DEPENDENCY_VERSION_EVIDENCE_INSUFFICIENT'] }),
+    }) as never);
+    expect(insufficient.status).toBe('VERIFICATION_INCOMPLETE');
+
+    const failed = evaluateRedGreenVerification(base({
+      snapshotEvidence: snapshot({ completeness: 'FAILED', dependencyEvidence: 'UNAVAILABLE', dependencyVersions: [], unresolvedLimitations: ['ANALYSIS_EXECUTION_FAILED'] }),
+    }) as never);
+    expect(failed.status).toBe('VERIFICATION_INCOMPLETE');
+    expect(failed.reasonCodes).toContain('ANALYSIS_INCOMPLETE');
+  });
+
   it('rejects a snapshot whose recipe identity differs from the verified recipe', () => {
     const result = evaluateRedGreenVerification(base({ snapshotEvidence: snapshot({ recipeId: 'migration/openai/another-change/v1' }) }) as never);
     expect(result.status).toBe('VERIFICATION_INCOMPLETE');

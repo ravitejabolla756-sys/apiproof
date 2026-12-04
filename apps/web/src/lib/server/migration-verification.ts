@@ -36,6 +36,7 @@ import { getWorkspaceGitHubInstallation } from './workspace-service.js';
 import { createSyntheticTestFixtureFiles } from './test-fixture-source.js';
 import { digestMigrationProofBundle, readBoundMigrationProof } from './migration-proof.js';
 import { getVerifiedMigrationRecipeForChange } from './migration-recipe-library.js';
+import { deriveMigrationSnapshotScope, isMigrationSnapshotAnalyzerMetadata } from './migration-snapshot-scope.js';
 
 export interface MigrationVerificationOptions {
   sandbox?: ExecutionSandbox;
@@ -323,29 +324,12 @@ async function analyzeMigrationSnapshot(input: {
   registry: Awaited<ReturnType<typeof loadActiveProductionRegistry>>; discoveredFiles: string[]; skippedFiles: string[]; inaccessibleFiles: string[]; retrievalTruncated: boolean;
 }): Promise<{ snapshotEvidence: VerificationSnapshotEvidence; beforeProof: CompatibilityResult; afterProof: CompatibilityResult; newlyAffectedChanges: string[]; compatibilityDiffs: Array<{ before: CompatibilityResult; after: CompatibilityResult }> }> {
   const relevantExtension = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/i;
-  const safelyExcludedSegment = /^(?:node_modules|\.git)$/i;
-  const isSafeNonCode = (file: string): boolean => {
-    const basename = file.split('/').at(-1)!.toLowerCase();
-    return /\.(?:md|mdown|txt|rst|adoc|png|jpe?g|gif|svg|webp|ico|woff2?|ttf|otf|pdf|mp[34]|webm|zip|gz|br)$/i.test(file)
-      || /^(?:readme|license|licence|notice|changelog|authors|contributors)(?:\..*)?$/.test(basename)
-      || ['.gitignore', '.gitattributes', '.editorconfig'].includes(basename);
-  };
-  const sourceFiles = input.discoveredFiles.filter((file) => relevantExtension.test(file) && !file.split('/').some((segment) => safelyExcludedSegment.test(segment)));
-  const metadataFiles = input.discoveredFiles.filter((file) => /(^|\/)(?:package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|pnpm-workspace\.yaml|tsconfig(?:\.[^/]+)?\.json)$/.test(file));
-  const knownScopeFiles = new Set([...sourceFiles, ...metadataFiles]);
-  const unclassifiedFiles = input.discoveredFiles.filter((file) => !knownScopeFiles.has(file)
-    && !file.split('/').some((segment) => safelyExcludedSegment.test(segment))
-    && !isSafeNonCode(file));
-  const unsupportedFiles = input.discoveredFiles.filter((file) => /\.(?:vue|svelte|astro|mdx|html?|dart|py|pyi|go|java|kt|kts|cs|rb|php|rs|swift|m|mm|c|h|cc|cpp|cxx|scala|sc|ex|exs|clj|cljs|fs|fsx|vb|r|R|ipynb|sh|bash|zsh|fish|pl|pm|sql|graphql|gql|sol|elm|wxs|wxml)$/i.test(file)
-    && !file.split('/').some((segment) => safelyExcludedSegment.test(segment)));
-  const requiredScope = [...new Set([...knownScopeFiles, ...unclassifiedFiles])].sort();
-  const safeExclusions = input.discoveredFiles.filter((file) => !requiredScope.includes(file)).map((file) => {
-    const segments = file.split('/');
-    const reason = segments.some((segment) => /^\.git$/i.test(segment)) ? 'VCS_METADATA' as const
-      : segments.some((segment) => /^node_modules$/i.test(segment)) ? 'DEPENDENCY_DIRECTORY' as const
-        : 'NON_SOURCE_DOCUMENT_OR_ASSET' as const;
-    return { file, reason };
-  }).sort((a, b) => a.file.localeCompare(b.file));
+  const scope = deriveMigrationSnapshotScope(input.discoveredFiles);
+  const { requiredScope, safeExclusions, unclassifiedFiles, unsupportedFiles } = scope;
+  const metadataFiles = input.discoveredFiles.filter(isMigrationSnapshotAnalyzerMetadata);
+  const safelyExcludedPaths = new Set(safeExclusions.filter((exclusion) => exclusion.reason !== 'NON_SOURCE_DOCUMENT_OR_ASSET').map(({ file }) => file));
+  const sourceFiles = input.discoveredFiles.filter((file) => relevantExtension.test(file)
+    && !safelyExcludedPaths.has(file));
   const sourceAvailable = new Set(input.files.keys());
   const missingRequired = requiredScope.filter((file) => !sourceAvailable.has(file));
   const recipeLimitations: string[] = [];
@@ -371,7 +355,7 @@ async function analyzeMigrationSnapshot(input: {
     .filter((diagnostic) => /SYNTAX|PARSE|INVALID|UNREADABLE|SIZE_LIMIT|LOCKFILE|MANIFEST/i.test(diagnostic.code))
     .map((diagnostic) => diagnostic.file ?? diagnostic.code))].sort();
   const analyzedSourceFiles = [...sourceSnapshot.sources.keys()].sort();
-  const analyzerMetadataFiles = metadataFiles.filter((file) => /(^|\/)(?:package\.json|package-lock\.json|pnpm-lock\.yaml)$/.test(file));
+  const analyzerMetadataFiles = metadataFiles.filter(isMigrationSnapshotAnalyzerMetadata);
   const analyzedFiles = [...new Set([...analyzedSourceFiles, ...analyzerMetadataFiles.filter((file) => input.files.has(file))])].sort();
   if (requiredScope.some((file) => !analyzedFiles.includes(file))) recipeLimitations.push('REQUIRED_SCOPE_NOT_ANALYZED');
   const scanCoverageComplete = beforeScan.coverage.complete && afterScan.coverage.complete

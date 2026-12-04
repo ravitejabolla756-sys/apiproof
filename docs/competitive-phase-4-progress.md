@@ -17,6 +17,7 @@
 - Red/green evidence binds pre-patch and post-patch usage locations and patch targets to retrieved, analyzed recipe scope.
 - Validation: verification snapshot, migration boundary, provider-rule and workspace suites passed **49/49**; repository TypeScript check and changed-file ESLint passed.
 - Local commit: `f68762fcd6f284157490c30b67ab76c5a37be4f1`.
+- Follow-up hardening: extracted bounded recipe-scope derivation so `.git` and `node_modules` metadata are excluded before package-manifest discovery; `FAILED` snapshots require a recorded unresolved failure; red/green verification rejects both `FAILED` analysis and insufficient dependency evidence. Focused migration/proof regression passed **47/47**, web TypeScript check passed, and changed-file ESLint passed. These are local checks; PostgreSQL execution and external sandbox acceptance remain gated.
 
 ### COMP-25 — CLI shared-engine scan
 
