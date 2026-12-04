@@ -47,7 +47,6 @@
 
 ## Remaining Phase 4 tasks
 
-- COMP-28 VS Code extension.
 - COMP-29 versioned compatibility intelligence API.
 - COMP-30 repository compatibility policies.
 - COMP-31 JSON, Markdown, SARIF and CSV exports.
@@ -60,3 +59,10 @@ No push, deployment, production database access, migration, live GitHub write, e
 - The CLI and MCP both use the same bounded local snapshot reader and deterministic productization engine; source is read locally and is not returned, uploaded, or sent to external AI.
 - The scanner requires a clean commit-bound Git repository, avoids executing package scripts or repository source, rejects symlink following, and reports unclassified paths/limits as incomplete.
 - Validation: snapshot privacy suite passed **5/5**, including the committed-source fixture containing executable top-level file-writing code (marker was not created) and an assertion of zero `fetch` calls. The analysis completed against a clean local snapshot; the MCP protocol suite had passed **1/1** in the preceding focused run.
+
+### COMP-28 — VS Code extension
+
+- Added a local extension scaffold with a workspace scan command and Problems-panel diagnostics backed by a separate Node worker that calls the same `scanLocalCompatibility` engine path.
+- The extension requires a trusted workspace, supports multi-root folder selection, uses an argument-array child-process call with no shell, maps evidence only to paths inside the selected repository, and reports incomplete snapshots as provisional.
+- Validation: extension typecheck and esbuild passed; report-mapping tests passed **3/3**; the compiled worker scanned a disposable committed fixture and returned `COMPATIBILITY_SCAN_COMPLETED` bound to its exact SHA. Changed-file ESLint passed.
+- The extension host/UI was not launched in this checkpoint. No VSIX packaging or marketplace publication was performed.

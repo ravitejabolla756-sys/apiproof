@@ -7,6 +7,13 @@
     "apiproof": "./dist/index.js",
     "apiproof-mcp": "./dist/mcp.js"
   },
+  "exports": {
+    "./local-compatibility": {
+      "types": "./dist/local-compatibility.d.ts",
+      "import": "./dist/local-compatibility.js",
+      "default": "./dist/local-compatibility.js"
+    }
+  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit"

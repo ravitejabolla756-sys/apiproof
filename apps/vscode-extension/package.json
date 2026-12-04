@@ -1,0 +1,33 @@
+{
+  "name": "@apiproof/vscode-extension",
+  "displayName": "APIProof Compatibility",
+  "description": "Private, offline compatibility analysis for trusted local Git workspaces.",
+  "version": "0.7.0",
+  "publisher": "apiproof",
+  "license": "UNLICENSED",
+  "private": true,
+  "type": "commonjs",
+  "main": "./dist/extension.js",
+  "engines": { "vscode": "^1.90.0" },
+  "extensionKind": ["workspace"],
+  "activationEvents": ["onCommand:apiproof.scanWorkspace"],
+  "contributes": {
+    "commands": [
+      { "command": "apiproof.scanWorkspace", "title": "APIProof: Scan Workspace Compatibility", "category": "APIProof" },
+      { "command": "apiproof.clearFindings", "title": "APIProof: Clear Compatibility Findings", "category": "APIProof" }
+    ]
+  },
+  "scripts": {
+    "build": "esbuild src/extension.ts src/scanner-worker.ts --bundle --platform=node --format=cjs --target=node22 --external:vscode --outdir=dist",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@apiproof/cli": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.18.0",
+    "@types/vscode": "^1.90.0",
+    "esbuild": "^0.28.2",
+    "typescript": "~5.9.3"
+  }
+}
