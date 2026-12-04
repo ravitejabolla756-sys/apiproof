@@ -7,7 +7,8 @@ The isolated `codex/v1-competitive-phase-3` worktree is based on Phase 2 checkpo
 ## Immediate next steps
 
 1. Commit the reviewed COMP-22 source, tests, and progress updates locally.
-2. Continue COMP-23 analysis performance and COMP-24 advanced intelligence integration as separate implementation/test/commit checkpoints.
+2. Commit the reviewed COMP-23 graph-index optimization locally.
+3. Continue COMP-24 advanced intelligence integration as a separate implementation/test/commit checkpoint.
 
 ## Security and release boundary
 
@@ -24,3 +25,7 @@ The monitor accepts only operator-registered custom sources with an exact hostna
 ## COMP-22 local review checkpoint — 2026-12-04
 
 `discoverRepositoryWorkspace()` builds a deterministic package map from a caller-proven complete snapshot, captures declared npm/Go/Python dependencies, and links local npm workspace and Go module targets. Unsupported/ambiguous manifests, parser failures, unresolved local links, partial source scope, and resource-limit truncation produce `INCOMPLETE`. Validation passed: 14/14 focused tests, workspace typecheck, targeted ESLint, and diff check. Independent review findings for parser truncation, output bounds, and repeated scan complexity were addressed; final review found no remaining concrete issue.
+
+## COMP-23 local review checkpoint — 2026-12-04
+
+Default incremental planning now builds its index from the already validated graph and skips a redundant digest assertion. Caller-supplied indexes still receive full repository/SHA/digest validation. Focused tests passed 11/11; shared typecheck, targeted lint, diff check, and independent review passed.

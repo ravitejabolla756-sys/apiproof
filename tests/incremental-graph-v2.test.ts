@@ -23,6 +23,15 @@ describe('incremental usage graph', () => {
     expect(result.reasonCodes).toContain('CHANGED_FILES');
   });
 
+  it('keeps default planning equivalent to an explicitly indexed plan', () => {
+    const snapshot = graph();
+    const input = { graph: snapshot, changedFiles: ['src/ai.ts'], changedProviderIds: ['openai'] };
+    const index = buildRepositoryUsageGraphIndex(snapshot);
+
+    expect(planIncrementalAnalysis(input)).toEqual(planIncrementalAnalysis({ ...input, index }));
+    expect(summarizeIncrementalLookupComplexity(snapshot, input, index)).toEqual(summarizeIncrementalLookupComplexity(snapshot, input));
+  });
+
   it('reanalyzes a newly added source file absent from the baseline graph and invalidates prior change matches', () => {
     const baseline = graph();
     const withPriorChange = {

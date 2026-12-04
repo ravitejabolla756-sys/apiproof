@@ -37,3 +37,9 @@ Reason: the shared source table has no workspace ownership model, and a generic 
 Decision: package discovery consumes caller-captured repository files and requires an explicit complete-snapshot assertion before it can return `COMPLETE`. It parses a bounded set of npm, Go, and Python manifests, emits local workspace edges only when identity is unambiguous, and returns `INCOMPLETE` for unsupported formats or evidence limits.
 
 Reason: package managers and repository scripts must not execute during discovery. Local dependency relationships are useful only when supported manifest evidence proves them; unsupported ecosystems and malformed or truncated input must remain visible instead of silently appearing absent.
+
+## D7 — Validate generated graph indexes once, caller indexes every time
+
+Decision: when incremental planning builds an index from its already validated graph, it does not recompute that graph digest for a redundant self-comparison. Any caller-supplied index still must match the graph repository ID, baseline SHA, and digest.
+
+Reason: constructing an index from a validated graph establishes its provenance within the same call. Rehashing it immediately adds no protection. External/reused indexes remain untrusted and retain the complete stale/cross-repository check.

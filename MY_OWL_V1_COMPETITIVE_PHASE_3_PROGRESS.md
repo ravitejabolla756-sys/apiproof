@@ -43,7 +43,7 @@
 - COMP-20 incremental scanning: implemented and committed as `1b12b195`; focused validation and workspace TypeScript passed.
 - COMP-21 custom provider monitoring: committed as `6ce9cfb2`; focused validation and independent security review passed.
 - COMP-22 monorepo intelligence: implementation and focused validation complete locally; final commit pending.
-- COMP-23 analysis performance: not started.
+- COMP-23 analysis performance: implementation and focused validation complete locally; final commit pending.
 - COMP-24 advanced intelligence integration: not started.
 
 ## Carried Phase 2 blockers
@@ -80,4 +80,10 @@
 - Completeness fails closed when the caller cannot prove the captured scope, a supported manifest/parser shape is malformed or unsupported, dependency evidence is omitted/ambiguous, or input/output limits are reached. Unsupported known formats (including Maven/Gradle, Cargo, Pipfile/setup.py/setup.cfg) remain explicit `INCOMPLETE` diagnostics.
 - Bounds sanitized input to 10,000 inspected entries and 500 diagnostics, package output to 20,000 packages, and total dependency evidence to 50,000. Source-language classification and local package lookups use indexed path/name maps rather than repeated whole-repository scans.
 - Focused tests: **14 passed** across three files, covering mixed TypeScript/Go/Python packages, local dependency edges, Go replacement precedence, malformed/unterminated/unsupported manifests, incomplete snapshots, unrelated files, schema cross-references, and resource bounds. Workspace `pnpm typecheck`, targeted ESLint, `git diff --check`, and independent COMP-22 review passed.
+
+## COMP-23 — Avoid duplicate graph validation on incremental planning
+
+- Incremental planning and complexity reporting parse the usage graph once. If an index is absent, they construct it directly from that validated graph instead of reparsing and hashing the same graph again.
+- Caller-supplied indexes continue to be checked against repository ID, baseline SHA, and a digest of the supplied graph. The stale/cross-repository protection is unchanged.
+- Focused tests: **11 passed** (`tests/incremental-graph-v2.test.ts`), including output equivalence between generated and supplied indexes, mismatched-index rejection, and deterministic input ordering. Shared-package typecheck, targeted ESLint, `git diff --check`, and independent COMP-23 review passed.
 

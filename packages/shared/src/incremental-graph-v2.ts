@@ -108,8 +108,7 @@ const freezeIndex = (index: Map<string, string[]>): ReadonlyMap<string, readonly
   new Map([...index.entries()].sort(([a], [b]) => a.localeCompare(b, 'en')).map(([key, values]) => [key, sortedUnique(values)]));
 
 /** Builds the reusable graph indexes used by incremental planning. */
-export function buildRepositoryUsageGraphIndex(graphInput: unknown): RepositoryUsageGraphIndex {
-  const graph = RepositoryUsageGraphSchema.parse(graphInput);
+function buildIndexFromValidatedGraph(graph: RepositoryUsageGraph): RepositoryUsageGraphIndex {
   const byFile = new Map<string, string[]>();
   const byProvider = new Map<string, string[]>();
   const byPackage = new Map<string, string[]>();
@@ -132,6 +131,10 @@ export function buildRepositoryUsageGraphIndex(graphInput: unknown): RepositoryU
     changeIdsByUsageId: freezeIndex(changeIdsByUsageId), changeIdsByProvider: freezeIndex(changeIdsByProvider) };
 }
 
+export function buildRepositoryUsageGraphIndex(graphInput: unknown): RepositoryUsageGraphIndex {
+  return buildIndexFromValidatedGraph(RepositoryUsageGraphSchema.parse(graphInput));
+}
+
 function assertIndexMatchesGraph(index: RepositoryUsageGraphIndex, graph: RepositoryUsageGraph): void {
   const graphDigest = createHash('sha256').update(JSON.stringify(graph)).digest('hex');
   if (index.repositoryId !== graph.repositoryId || index.baselineSha !== graph.baselineSha || index.graphDigest !== graphDigest) {
@@ -152,8 +155,8 @@ export function summarizeIncrementalLookupComplexity(
   index?: RepositoryUsageGraphIndex,
 ): IncrementalLookupComplexity {
   const graph = RepositoryUsageGraphSchema.parse(graphInput);
-  const resolvedIndex = index ?? buildRepositoryUsageGraphIndex(graph);
-  assertIndexMatchesGraph(resolvedIndex, graph);
+  const resolvedIndex = index ?? buildIndexFromValidatedGraph(graph);
+  if (index) assertIndexMatchesGraph(resolvedIndex, graph);
   const changedFiles = sortedUnique(input.changedFiles);
   const changedPackages = sortedUnique(input.changedDependencyPackages ?? []);
   const changedProviders = sortedUnique(input.changedProviderIds ?? []);
@@ -228,8 +231,8 @@ export function buildRepositoryUsageGraph(input: {
  */
 export function planIncrementalAnalysis(input: IncrementalPlanInput): IncrementalAnalysisPlan {
   const graph = RepositoryUsageGraphSchema.parse(input.graph);
-  const index = input.index ?? buildRepositoryUsageGraphIndex(graph);
-  assertIndexMatchesGraph(index, graph);
+  const index = input.index ?? buildIndexFromValidatedGraph(graph);
+  if (input.index) assertIndexMatchesGraph(index, graph);
   const changedFiles = sortedUnique(input.changedFiles);
   const changedDependencyPackages = sortedUnique(input.changedDependencyPackages ?? []);
   const changedProviderIds = sortedUnique(input.changedProviderIds ?? []);
