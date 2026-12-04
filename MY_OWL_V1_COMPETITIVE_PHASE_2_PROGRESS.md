@@ -71,3 +71,9 @@ The full regression suite executed after the test-only seed prerequisite was res
 - No live GitHub scan, branch, commit, Draft PR, or webhook was performed.
 - No external AI model was called.
 - Local FakeSandbox and fake transports remain test evidence only.
+
+### Snapshot completeness contract follow-up — 2026-12-04
+
+- Closed a contradictory-evidence gap: a snapshot cannot claim `COMPLETE` while any recipe-required file is also listed as skipped. The evaluator maps the invalid contract to `VERIFICATION_INCOMPLETE`.
+- Regression validation: 5 files, **53 tests passed** (`verification-v2`, `migration-verification-boundary`, `migration-proof`, `provider-rule-scope`, `verification-workspace`). `@apiproof/shared` typecheck, targeted ESLint, and `git diff --check` passed.
+- Change is local to the competitive Phase 2 branch; no publication or external actions.

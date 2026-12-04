@@ -25,3 +25,7 @@ The regression setup supplies a random process-local SQLite seed credential when
 ## Release decision
 
 Production remains **NO-GO**. No Phase 2 result authorizes deployment, production database changes, live GitHub writes, billing, or external AI processing.
+
+## 2026-12-04 snapshot contract follow-up
+
+The snapshot schema now rejects contradictory `COMPLETE` evidence if a file in `requiredScope` is also marked skipped. Focused regression validation passed 53/53 tests across five files, with shared-package typecheck and targeted lint passing. The broader recipe-scoped static-analysis limitations and trusted PostgreSQL worker-context blockers remain as listed above.

@@ -105,6 +105,14 @@ describe('provider-neutral red/green verification', () => {
     expect(result.status).toBe('VERIFICATION_PASSED');
   });
 
+  it('rejects contradictory complete evidence that marks a required source as skipped', () => {
+    const result = evaluateRedGreenVerification(base({
+      snapshotEvidence: snapshot({ skippedFiles: ['src/chat.ts'] }),
+    }) as never);
+    expect(result.status).toBe('VERIFICATION_INCOMPLETE');
+    expect(result.reasonCodes).toContain('SNAPSHOT_EVIDENCE_INVALID');
+  });
+
   it('treats an analysis resource limit as incomplete', () => {
     const result = evaluateRedGreenVerification(base({
       snapshotEvidence: snapshot({ completeness: 'INCOMPLETE', retrievalTruncated: true, limitations: ['Repository source budget reached'], unresolvedLimitations: ['VERIFICATION_RESOURCE_LIMIT_REACHED'] }),

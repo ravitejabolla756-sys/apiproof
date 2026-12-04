@@ -37,6 +37,7 @@ export const VerificationSnapshotEvidenceSchema = z.strictObject({
     ctx.addIssue({ code: 'custom', message: 'A complete snapshot cannot contain unresolved analysis gaps.' });
   }
   const required = new Set(snapshot.requiredScope);
+  const skipped = new Set(snapshot.skippedFiles);
   const observed = new Set(snapshot.analyzedFiles);
   const retrieved = new Set(snapshot.retrievedFiles);
   const discovered = new Set(snapshot.discoveredFiles);
@@ -44,6 +45,7 @@ export const VerificationSnapshotEvidenceSchema = z.strictObject({
   if (snapshot.analyzedFiles.some((file) => !retrieved.has(file))) ctx.addIssue({ code: 'custom', message: 'Analyzed files must be present in the retrieved snapshot.' });
   if (snapshot.completeness === 'COMPLETE' && [...required].some((file) => !retrieved.has(file))) ctx.addIssue({ code: 'custom', message: 'A complete snapshot must retrieve every required file.' });
   if (snapshot.completeness === 'COMPLETE' && [...required].some((file) => !observed.has(file))) ctx.addIssue({ code: 'custom', message: 'A complete snapshot must analyze every required file.' });
+  if (snapshot.completeness === 'COMPLETE' && [...required].some((file) => skipped.has(file))) ctx.addIssue({ code: 'custom', message: 'A complete snapshot cannot mark a required file as skipped.' });
 });
 export type VerificationSnapshotEvidence = z.infer<typeof VerificationSnapshotEvidenceSchema>;
 
