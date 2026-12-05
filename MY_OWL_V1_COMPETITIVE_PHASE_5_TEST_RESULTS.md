@@ -75,6 +75,9 @@ PostgreSQL and Docker runtime results require independently verified disposable 
 | Notification audit visibility typecheck/lint | PASS |
 | Security-center notification audit regression | PASS — 1 file, 4 tests |
 | Expanded Phase 5 regression after notification audit visibility | PASS — 6 files, 24 tests |
+| Notification policy dashboard typecheck/lint | PASS |
+| Expanded Phase 5 regression after notification policy dashboard | PASS — 6 files, 24 tests |
+| Web production build after notification policy dashboard | PASS — 100 static pages generated; notifications dashboard compiled; existing Next ESLint advisory only |
 
 The two Vitest runs total 54 passing tests. External PostgreSQL, browser and live-provider checks were not claimed as local passes.
 
