@@ -30,6 +30,7 @@ import {
   BarChart3,
   ShieldAlert,
   Megaphone,
+  ActivitySquare,
 } from "lucide-react";
 
 export function Sidebar() {
@@ -121,6 +122,7 @@ export function Sidebar() {
     { name: "Migrations", href: "/dashboard/migrations", icon: FileCheck2 },
     { name: "Pull Requests", href: "/dashboard/pull-requests", icon: GitPullRequest },
     { name: "Campaigns", href: "/dashboard/campaigns", icon: Megaphone },
+    { name: "Organization Risk", href: "/dashboard/risk", icon: ActivitySquare },
     { name: "Analytics", href: "/dashboard/analytics", icon: BarChart3 },
     { name: "Security Center", href: "/dashboard/security", icon: ShieldAlert },
   ];
