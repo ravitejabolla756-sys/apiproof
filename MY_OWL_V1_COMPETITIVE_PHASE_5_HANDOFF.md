@@ -45,3 +45,4 @@
 - Complete named Phase 5 tests pass 15/15; owner authorization is enforced in campaign creation.
 - Repository-wide Vitest regression passes 231/234 files and 1,753/1,788 tests, with 3 files skipped, 16 tests skipped and 19 todo; this does not replace external PostgreSQL, staging or live-provider acceptance.
 - Production remains NO-GO. The approved migration baseline for IDs 024–027, trusted PostgreSQL per-job worker context, disposable PostgreSQL and Docker acceptance, recipe completeness in production, live GitHub/OAuth, staging and production approval remain open.
+- Latest local checkpoint: `76fa89d396ecead1d15a8c647a4bcd240500f82f`. The operations overview includes measured subscription/usage evidence only when a persisted workspace subscription already exists; absent billing storage remains unavailable without creating a subscription or activating billing.

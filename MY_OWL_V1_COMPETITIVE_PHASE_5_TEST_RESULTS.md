@@ -104,8 +104,13 @@ PostgreSQL and Docker runtime results require independently verified disposable 
 | Web production build after operations overview | PASS — 101 static pages generated; `/api/workspace/operations` and the updated dashboard compiled; existing Next ESLint advisory only |
 | Operations cross-tenant isolation and parser hardening | PASS — included in the 6-file, 28-test expanded regression; unrelated workspace access returns 404 |
 | Web production build after operations hardening | PASS — 101 static pages generated; operations route and dashboard compiled; existing Next ESLint advisory only |
+| Usage evidence operations regression | PASS — 6 focused foundation tests; existing subscription absence remains unavailable without a billing mutation |
+| Expanded Phase 5 regression after usage evidence | PASS — 6 files, 28 tests |
+| Web typecheck with incremental output disabled | PASS |
+| Targeted ESLint after usage evidence | PASS |
+| Web production build after usage evidence | BLOCKED — existing generated shared-package output files reject writes with EPERM; no application compilation result claimed |
 
-The latest focused Phase 5 run passed 25 tests across 6 files. External PostgreSQL, browser and live-provider checks were not claimed as local passes.
+The latest focused Phase 5 run passed 28 tests across 6 files. External PostgreSQL, browser and live-provider checks were not claimed as local passes. The follow-up web build was blocked before application compilation by EPERM writes to existing generated shared-package output; the prior operations build remains the latest successful production-build evidence.
 
 ## Repository-wide regression evidence
 
