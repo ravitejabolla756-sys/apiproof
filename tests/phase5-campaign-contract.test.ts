@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CampaignError, parseCampaignCreation, parseCampaignTransition } from '../apps/web/src/lib/server/campaigns/contract.js';
+import { FINDING_WORKFLOW_BATCH_LIMIT } from '../apps/web/src/lib/server/finding-workflow/service.js';
 import { parseFindingWorkflowChange } from '../apps/web/src/lib/server/finding-workflow/validation.js';
 
 describe('Phase 5 campaign contract', () => {
@@ -31,5 +32,9 @@ describe('Phase 5 campaign contract', () => {
     });
     expect(() => parseFindingWorkflowChange({ action: 'suppress', expectedVersion, reason: 'short', kind: 'snoozed', expiresAt: null })).toThrow();
     expect(() => parseFindingWorkflowChange({ action: 'comment', expectedVersion, reason: 'valid comment', unexpected: true })).toThrow();
+  });
+
+  it('keeps bulk finding workflow operations bounded', () => {
+    expect(FINDING_WORKFLOW_BATCH_LIMIT).toBe(20);
   });
 });
