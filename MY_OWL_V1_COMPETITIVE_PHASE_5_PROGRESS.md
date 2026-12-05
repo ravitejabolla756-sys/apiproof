@@ -23,5 +23,6 @@
 - Added a security-center GET surface backed by the existing redacted, cursor-scoped audit service. It reports only authorized recent evidence and action counts; it does not expose raw secrets or bypass audit capability checks.
 - Added campaign lifecycle PATCH transitions with optimistic version checks, idempotency, owner membership validation, bounded retry/cancel behavior, and a completion gate requiring complete post-patch verification. Removed nested SQLite transactions from campaign mutation reads.
 - Added dashboard entry points and navigation for measured analytics and the redacted security center, including honest loading/unavailable states and CSV export access.
+- Production web build passed after dashboard integration; Next generated 95 static pages and discovered the new campaign, workflow, analytics, risk, security and notification-preview routes.
 
 COMP-33, COMP-34, COMP-36, COMP-38, COMP-40 and COMP-41 remain partial because customer-facing routes/dashboard integration and independently verified PostgreSQL/staging evidence are not complete. COMP-35 and COMP-37 have local service/parser foundations but still require route integration and broader acceptance coverage. Production remains NO-GO.
