@@ -7,7 +7,7 @@ import { workspaceRoleCan } from '../workspace-policy.js';
 import { findRepositoryMembership } from '../finding-workflow/repository.js';
 import {
   CampaignError, type CampaignCreation, type CampaignDetail, type CampaignRepository,
-  type CampaignRepositorySelection, type CampaignSummary,
+  type CampaignRepositorySelection, type CampaignSummary, type CampaignTransition,
 } from './contract.js';
 import { campaignDigest, hasCampaignVerificationSchema, loadCampaignChange, readBaselineEvidence, readCampaignFindings } from './evidence.js';
 
@@ -96,14 +96,14 @@ export async function getCampaignDetail(id: string, actor: CampaignActor, db: Da
 export async function createCampaign(input: CampaignCreation, actor: CampaignActor, idempotencyKey: string, db: DatabaseAdapter = getDatabase()): Promise<CampaignDetail> {
   if (!/^[A-Za-z0-9_.-]{1,128}$/.test(idempotencyKey)) throw new CampaignError(400, 'CAMPAIGN_INVALID_REQUEST', 'A valid idempotency key is required.');
   const requestDigest = campaignDigest({ input, workspaceId: actor.workspaceId, actorUserId: actor.actorUserId });
-  return withCampaignAccess(db, actor, async (tx) => {
+  const campaignId = await withCampaignAccess(db, actor, async (tx) => {
     const existing = await tx.queryOne<{ campaign_id: string; request_digest: string }>(
       'SELECT campaign_id, request_digest FROM workspace_campaign_operations WHERE workspace_id = ? AND actor_user_id = ? AND idempotency_key = ?',
       [actor.workspaceId, actor.actorUserId, idempotencyKey],
     );
     if (existing) {
       if (existing.request_digest !== requestDigest) throw new CampaignError(409, 'CAMPAIGN_IDEMPOTENCY_CONFLICT', 'The idempotency key was already used for another request.');
-      return getCampaignDetail(existing.campaign_id, actor, tx);
+      return existing.campaign_id;
     }
     const change = await loadCampaignChange(actor.workspaceId, input.providerId, input.changeId);
     const evidence = [] as Array<{ selection: CampaignRepositorySelection; baseline: Awaited<ReturnType<typeof readBaselineEvidence>>; fullName: string }>;
@@ -132,6 +132,71 @@ export async function createCampaign(input: CampaignCreation, actor: CampaignAct
     }
     await tx.execute(`INSERT INTO workspace_campaign_operations (workspace_id, actor_user_id, idempotency_key, request_digest, campaign_id, applied_version, created_at)
       VALUES (?, ?, ?, ?, ?, 1, ?)`, [actor.workspaceId, actor.actorUserId, idempotencyKey, requestDigest, id, now]);
-    return getCampaignDetail(id, actor, tx);
+    return id;
   });
+  return getCampaignDetail(campaignId, actor, db);
+}
+
+function nextCampaignStatus(current: CampaignSummary['status'], action: CampaignTransition['action']): CampaignSummary['status'] {
+  if (action === 'cancel') {
+    if (current === 'COMPLETED' || current === 'CANCELED') throw new CampaignError(409, 'CAMPAIGN_STATE_CONFLICT', 'The campaign cannot be canceled in its current state.');
+    return 'CANCELED';
+  }
+  if (action === 'start') {
+    if (current !== 'DRAFT' && current !== 'ACTIVE') throw new CampaignError(409, 'CAMPAIGN_STATE_CONFLICT', 'Only a draft or active campaign can be started.');
+    return 'IN_PROGRESS';
+  }
+  if (action === 'refresh') {
+    if (!['ACTIVE', 'IN_PROGRESS', 'PARTIALLY_RESOLVED', 'BLOCKED'].includes(current)) throw new CampaignError(409, 'CAMPAIGN_STATE_CONFLICT', 'The campaign cannot be refreshed in its current state.');
+    return 'IN_PROGRESS';
+  }
+  if (action === 'retry') {
+    if (current !== 'BLOCKED') throw new CampaignError(409, 'CAMPAIGN_STATE_CONFLICT', 'Only blocked campaigns can be retried.');
+    return 'IN_PROGRESS';
+  }
+  if (action === 'complete') {
+    if (!['IN_PROGRESS', 'PARTIALLY_RESOLVED'].includes(current)) throw new CampaignError(409, 'CAMPAIGN_STATE_CONFLICT', 'Only an active campaign can be completed.');
+    return 'COMPLETED';
+  }
+  return current;
+}
+
+async function assertCampaignComplete(tx: DatabaseAdapter, summary: CampaignSummary): Promise<void> {
+  if (!(await hasCampaignVerificationSchema(tx))) throw new CampaignError(503, 'CAMPAIGN_VERIFICATION_UNAVAILABLE', 'Completion requires the approved verification schema.');
+  const rows = await tx.query<Record<string, unknown>>('SELECT repository_id, scan_id, baseline_sha, baseline_completed_at, migration_eligible FROM workspace_campaign_repositories WHERE workspace_id = ? AND campaign_id = ?', [summary.workspaceId, summary.id]);
+  if (rows.length === 0) throw new CampaignError(409, 'CAMPAIGN_NOT_READY', 'A campaign must contain repositories before completion.');
+  for (const row of rows) {
+    const target = { repository_id: String(row.repository_id), scan_id: String(row.scan_id), baseline_sha: String(row.baseline_sha), baseline_completed_at: String(row.baseline_completed_at), migration_eligible: Number(row.migration_eligible), full_name: null };
+    const findings = await readCampaignFindings(tx, summary, target, true);
+    if (!findings.length || findings.some((finding) => finding.verificationStatus !== 'VERIFIED')) throw new CampaignError(409, 'CAMPAIGN_NOT_READY', 'Every selected finding requires complete post-patch verification before completion.');
+  }
+}
+
+export async function transitionCampaign(id: string, transition: CampaignTransition, actor: CampaignActor, idempotencyKey: string, db: DatabaseAdapter = getDatabase()): Promise<CampaignDetail> {
+  if (!validateSafeId(id).valid || !/^[A-Za-z0-9_.-]{1,128}$/.test(idempotencyKey)) throw new CampaignError(400, 'CAMPAIGN_INVALID_REQUEST', 'A valid campaign and idempotency key are required.');
+  const campaignId = await withCampaignAccess(db, actor, async (tx) => {
+    const requestDigest = campaignDigest({ id, transition, workspaceId: actor.workspaceId, actorUserId: actor.actorUserId });
+    const prior = await tx.queryOne<{ campaign_id: string; request_digest: string }>('SELECT campaign_id, request_digest FROM workspace_campaign_operations WHERE workspace_id = ? AND actor_user_id = ? AND idempotency_key = ?', [actor.workspaceId, actor.actorUserId, idempotencyKey]);
+    if (prior) {
+      if (prior.request_digest !== requestDigest) throw new CampaignError(409, 'CAMPAIGN_IDEMPOTENCY_CONFLICT', 'The idempotency key was already used for another request.');
+      return prior.campaign_id;
+    }
+    const current = await readSummary(tx, actor.workspaceId, id);
+    if (current.version !== transition.expectedVersion) throw new CampaignError(409, 'CAMPAIGN_VERSION_CONFLICT', 'The campaign changed since it was read.');
+    if (transition.action === 'assign_owner') {
+      const owner = await tx.queryOne<{ id: string }>('SELECT id FROM workspace_members WHERE workspace_id = ? AND user_id = ?', [actor.workspaceId, transition.ownerUserId]);
+      if (!owner) throw new CampaignError(400, 'CAMPAIGN_OWNER_UNAVAILABLE', 'The selected campaign owner is not a workspace member.');
+    }
+    const status = transition.action === 'assign_owner' ? current.status : nextCampaignStatus(current.status, transition.action);
+    if (transition.action === 'complete') await assertCampaignComplete(tx, current);
+    const now = new Date().toISOString();
+    const updated = await tx.execute(`UPDATE workspace_campaigns SET status = ?, owner_user_id = ?, version = version + 1,
+      retry_count = CASE WHEN ? = 'retry' THEN retry_count + 1 ELSE retry_count END,
+      completed_at = CASE WHEN ? = 'COMPLETED' THEN ? ELSE completed_at END, updated_at = ?
+      WHERE workspace_id = ? AND id = ? AND version = ?`, [status, transition.action === 'assign_owner' ? transition.ownerUserId : current.ownerUserId, transition.action, status, status === 'COMPLETED' ? now : null, now, actor.workspaceId, id, transition.expectedVersion]);
+    if (updated.changes !== 1) throw new CampaignError(409, 'CAMPAIGN_VERSION_CONFLICT', 'The campaign changed since it was read.');
+    await tx.execute('INSERT INTO workspace_campaign_operations (workspace_id, actor_user_id, idempotency_key, request_digest, campaign_id, applied_version, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [actor.workspaceId, actor.actorUserId, idempotencyKey, requestDigest, id, transition.expectedVersion + 1, now]);
+    return id;
+  });
+  return getCampaignDetail(campaignId, actor, db);
 }

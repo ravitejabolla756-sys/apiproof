@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { extractSessionId, getCurrentUser } from '@/lib/server/auth.js';
-import { CampaignError, campaignId, parseCampaignCreation } from '@/lib/server/campaigns/contract.js';
-import { createCampaign, getCampaignDetail } from '@/lib/server/campaigns/service.js';
+import { CampaignError, campaignId, parseCampaignCreation, parseCampaignTransition } from '@/lib/server/campaigns/contract.js';
+import { createCampaign, getCampaignDetail, transitionCampaign } from '@/lib/server/campaigns/service.js';
 import { organizationErrorResponse, PRIVATE_NO_STORE_HEADERS, resolveWorkspaceForRequest } from '@/lib/server/organization-route.js';
 import { assertCsrfProtection, forbiddenCsrfResponse } from '@/lib/server/validation.js';
 
@@ -36,6 +36,26 @@ export async function POST(req: Request) {
     const sessionId = extractSessionId(req);
     const detail = await createCampaign(body, { workspaceId: workspace.id, actorUserId: user.id, ...(sessionId ? { sessionId } : {}) }, idempotencyKey);
     return NextResponse.json(detail, { status: 201, headers: PRIVATE_NO_STORE_HEADERS });
+  } catch (error) {
+    if (error instanceof SyntaxError) return NextResponse.json({ error: 'Request body must be valid JSON.', code: 'CAMPAIGN_INVALID_REQUEST' }, { status: 400, headers: PRIVATE_NO_STORE_HEADERS });
+    return campaignErrorResponse(error);
+  }
+}
+
+export async function PATCH(req: Request) {
+  const csrf = assertCsrfProtection(req);
+  if (!csrf.valid) return forbiddenCsrfResponse(csrf.error);
+  const user = await getCurrentUser(req);
+  if (!user) return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401, headers: PRIVATE_NO_STORE_HEADERS });
+  const idempotencyKey = req.headers.get('idempotency-key');
+  if (!idempotencyKey) return NextResponse.json({ error: 'Idempotency-Key is required.', code: 'CAMPAIGN_INVALID_REQUEST' }, { status: 400, headers: PRIVATE_NO_STORE_HEADERS });
+  try {
+    const id = campaignId(new URL(req.url).searchParams.get('id'), 'id');
+    const workspace = await resolveWorkspaceForRequest(req, user.id);
+    const transition = parseCampaignTransition(await req.json());
+    const sessionId = extractSessionId(req);
+    const detail = await transitionCampaign(id, transition, { workspaceId: workspace.id, actorUserId: user.id, ...(sessionId ? { sessionId } : {}) }, idempotencyKey);
+    return NextResponse.json(detail, { headers: PRIVATE_NO_STORE_HEADERS });
   } catch (error) {
     if (error instanceof SyntaxError) return NextResponse.json({ error: 'Request body must be valid JSON.', code: 'CAMPAIGN_INVALID_REQUEST' }, { status: 400, headers: PRIVATE_NO_STORE_HEADERS });
     return campaignErrorResponse(error);
