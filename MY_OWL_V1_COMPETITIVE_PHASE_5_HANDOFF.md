@@ -48,3 +48,4 @@
 - Latest local checkpoint: `76fa89d396ecead1d15a8c647a4bcd240500f82f`. The operations overview includes measured subscription/usage evidence only when a persisted workspace subscription already exists; absent billing storage remains unavailable without creating a subscription or activating billing.
 - Follow-up checkpoint `858c9dbfb200c8ce649cf259b62d781952272659` adds an explicit measured-subscription fixture assertion and records a successful 101-page web production build.
 - The operations dashboard parser now validates usage metric shapes and fails closed on malformed or non-finite values; the final web build also passed after this hardening.
+- Final local implementation checkpoint: `c6d5851e`; expanded Phase 5 regression passed 6 files / 28 tests after the parser hardening.

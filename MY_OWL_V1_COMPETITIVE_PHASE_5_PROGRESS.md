@@ -67,4 +67,6 @@ Checkpoint `76fa89d396ecead1d15a8c647a4bcd240500f82f` adds measured billing/usag
 
 Checkpoint `858c9dbfb200c8ce649cf259b62d781952272659` records the follow-up measured-subscription regression and successful web production build.
 
-The current uncommitted hardening validates every usage metric shape (finite nonnegative counts/limits and boolean allowance) before rendering; malformed usage payloads now fail closed.
+The completed hardening validates every usage metric shape (finite nonnegative counts/limits and boolean allowance) before rendering; malformed usage payloads now fail closed.
+
+Final local implementation checkpoint: `c6d5851e` with expanded Phase 5 regression 6 files / 28 tests passing after the parser hardening.
