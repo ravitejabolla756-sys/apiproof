@@ -85,6 +85,10 @@ PostgreSQL and Docker runtime results require independently verified disposable 
 | Expanded Phase 5 regression after filtered risk API | PASS — 6 files, 25 tests |
 | Risk dashboard typecheck/lint | PASS |
 | Web production build after filtered risk dashboard | PASS — 100 static pages generated; `/dashboard/risk` compiled; existing Next ESLint advisory only |
+| Analytics measured-metrics regression | PASS — 3 tests; scan duration, provider/repository trends and unavailable suppression evidence covered |
+| Expanded Phase 5 regression after analytics metrics | PASS — 6 files, 26 tests |
+| Workspace TypeScript after analytics metrics | PASS — all 7 checked packages/apps |
+| Analytics dashboard production build | PASS — 100 static pages generated; `/dashboard/analytics` compiled; existing Next ESLint advisory only |
 
 The latest focused Phase 5 run passed 25 tests across 6 files. External PostgreSQL, browser and live-provider checks were not claimed as local passes.
 
