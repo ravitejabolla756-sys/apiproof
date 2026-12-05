@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CampaignError, parseCampaignCreation, parseCampaignTransition } from '../apps/web/src/lib/server/campaigns/contract.js';
 import { FINDING_WORKFLOW_BATCH_LIMIT } from '../apps/web/src/lib/server/finding-workflow/service.js';
 import { parseFindingWorkflowChange } from '../apps/web/src/lib/server/finding-workflow/validation.js';
+import { parseNotificationPolicies } from '../apps/web/src/lib/server/organization-notifications/policies.js';
 
 describe('Phase 5 campaign contract', () => {
   it('normalizes repository selections deterministically and requires exact SHAs', () => {
@@ -36,5 +37,13 @@ describe('Phase 5 campaign contract', () => {
 
   it('keeps bulk finding workflow operations bounded', () => {
     expect(FINDING_WORKFLOW_BATCH_LIMIT).toBe(20);
+  });
+
+  it('validates tenant notification policies without enabling delivery', () => {
+    expect(parseNotificationPolicies([{ channel: 'email', enabled: true, minimumSeverity: 'high', providerId: 'github', repositoryId: null }])).toEqual([
+      { channel: 'email', enabled: true, minimumSeverity: 'high', providerId: 'github', repositoryId: null },
+    ]);
+    expect(() => parseNotificationPolicies([{ channel: 'email', enabled: true }, { channel: 'email', enabled: false }])).toThrow();
+    expect(() => parseNotificationPolicies(Array.from({ length: 4 }, (_, index) => ({ channel: ['in_app', 'email', 'slack', 'other'][index], enabled: true })))).toThrow();
   });
 });
