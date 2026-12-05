@@ -17,5 +17,6 @@
 - Phase 5 foundation regression now includes the notification preview and passes 4/4.
 - Added authenticated GET/PATCH finding-workflow routes for history, assignment, lifecycle transitions, comments and evidence-bound suppression. The route requires a server session, workspace finding access, CSRF protection for writes, optimistic versions and existing service authorization.
 - Finding workflow contract tests pass 3/3; PostgreSQL execution remains explicitly unavailable until the approved workflow schema/RLS migration exists.
+- Added a tenant-scoped organization risk endpoint that aggregates only completed-scan findings and returns explicit coverage (`COMPLETE`, `INCOMPLETE`, `UNAVAILABLE`) plus freshness metadata instead of presenting partial data as a complete posture.
 
 COMP-33, COMP-34, COMP-36, COMP-38, COMP-40 and COMP-41 remain partial because customer-facing routes/dashboard integration and independently verified PostgreSQL/staging evidence are not complete. COMP-35 and COMP-37 have local service/parser foundations but still require route integration and broader acceptance coverage. Production remains NO-GO.

@@ -8,4 +8,5 @@
 - Campaign POST/GET is locally integrated with workspace authorization, idempotency and exact-SHA evidence; lifecycle transitions, worker execution and reviewable PR generation remain gated and unfinished.
 - Organization notification preview POST is locally integrated with tenant authorization and durable decision records; delivery and digest execution remain intentionally disabled.
 - Finding workflow GET/PATCH is locally integrated with authenticated access, CSRF, optimistic concurrency and service-level authorization; PostgreSQL schema/RLS and full finding fixture acceptance remain open.
+- Organization risk GET is locally integrated with tenant context and completed-scan evidence/freshness reporting; filters, historical analytics and browser acceptance remain open.
 - Production remains NO-GO. The approved migration baseline for IDs 024–027, trusted PostgreSQL per-job worker context, disposable PostgreSQL and Docker acceptance, recipe completeness in production, live GitHub/OAuth, staging and production approval remain open.
