@@ -12,9 +12,11 @@
 - Authorization regression: 20/20 focused tests passed.
 - Web TypeScript passed with incremental output disabled.
 - Targeted ESLint passed.
+- COMP-43 OIDC foundations are locally implemented without a live route: discovery endpoint origin checks, disabled-by-default configuration, PKCE/state/nonce validation, issuer/audience/time/email/domain checks and explicit account-linking decisions.
+- Enterprise OIDC fixtures: 5/5 passed.
 
 No push, deployment, production access, live GitHub write, billing activation, external notification or customer-source transmission occurred.
 
 ## Next
 
-Implement safe OIDC enterprise authentication contracts and negative fixtures for COMP-43, without enabling a real identity provider.
+Continue with COMP-44 data-governance and privacy controls. Keep live SSO and SAML disabled until provider-specific security acceptance.

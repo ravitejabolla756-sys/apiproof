@@ -7,6 +7,8 @@
 | `tests/workspace-policy.test.ts`, `tests/workspace-policy-integration.test.ts`, `tests/competitive-phase-1.test.ts` | PASS — 3 files, 20 tests |
 | Web TypeScript (`tsc --noEmit --incremental false`) | PASS |
 | Targeted ESLint | PASS |
+| `tests/enterprise-oidc.test.ts` | PASS — 1 file, 5 tests |
+| OIDC configuration/provider enablement | PASS — enabling a provider is rejected until explicit acceptance |
 | PostgreSQL RLS/grants | BLOCKED_EXTERNAL — no approved disposable PostgreSQL runtime in this task |
 | Hosted/browser acceptance | NOT_RUN — no deployment or external write authorized |
 

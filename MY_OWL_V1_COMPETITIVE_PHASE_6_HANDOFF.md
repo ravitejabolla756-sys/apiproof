@@ -6,3 +6,5 @@
 - The central workspace policy now supports owner, admin, engineering manager, developer, security reviewer, billing administrator, auditor and legacy member roles.
 - No external provider or production operation was performed.
 - Continue with COMP-43 OIDC contract foundations. Keep live SSO disabled until provider-specific security acceptance.
+- COMP-43 is now locally implemented in `apps/web/src/lib/server/enterprise-oidc.ts`; the adapter rejects enabled configuration, validates discovery origin/claims and requires explicit account-link decisions. No token exchange or live provider route exists.
+- Continue with COMP-44 data governance/privacy controls.

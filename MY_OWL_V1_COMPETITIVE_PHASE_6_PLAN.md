@@ -5,7 +5,7 @@ Phase 6 is the final feature-development phase. It starts from Phase 5 commit `a
 | Task | Status | Evidence boundary |
 | --- | --- | --- |
 | COMP-42 Enterprise RBAC | LOCAL_IMPLEMENTED | Central role/capability policy, assignment constraints and negative tests are implemented. Hosted PostgreSQL/RLS acceptance remains external. |
-| COMP-43 Enterprise authentication/SSO | NOT_STARTED | Safe OIDC contracts and fixtures required; no live provider enablement. |
+| COMP-43 Enterprise authentication/SSO | LOCAL_IMPLEMENTED / EXTERNAL_ACCEPTANCE_OPEN | Safe OIDC discovery/config, PKCE/state/nonce, claims, verified-domain and explicit-linking contracts are covered by fixtures. No live provider or SAML runtime is enabled. |
 | COMP-44 Data governance/privacy | NOT_STARTED | Retention, export, redaction and deletion boundaries required. |
 | COMP-45 Private runners | NOT_STARTED | Registration, lease and result contracts required; execution remains disabled. |
 | COMP-46 Operational reliability | NOT_STARTED | Reliability contracts and scheduler failure investigation required. |
