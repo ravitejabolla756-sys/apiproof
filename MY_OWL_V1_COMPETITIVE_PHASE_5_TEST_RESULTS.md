@@ -89,6 +89,8 @@ PostgreSQL and Docker runtime results require independently verified disposable 
 | Expanded Phase 5 regression after analytics metrics | PASS — 6 files, 26 tests |
 | Workspace TypeScript after analytics metrics | PASS — all 7 checked packages/apps |
 | Analytics dashboard production build | PASS — 100 static pages generated; `/dashboard/analytics` compiled; existing Next ESLint advisory only |
+| Security-center evidence-summary regression | PASS — 4 tests; action/target summaries and page completeness remain redacted and tenant-scoped |
+| Security-center route/dashboard typecheck and lint | PASS |
 
 The latest focused Phase 5 run passed 25 tests across 6 files. External PostgreSQL, browser and live-provider checks were not claimed as local passes.
 
