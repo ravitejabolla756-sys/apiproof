@@ -16,4 +16,6 @@ PostgreSQL and Docker runtime results require independently verified disposable 
 | PostgreSQL 17.2 tenant/RLS/worker integration | NOT RUN — no approved disposable target |
 | Browser/security/end-to-end customer journey | NOT RUN — external staging and credentials are not authorized |
 
+| Campaign contract, foundation, organization, billing and PostgreSQL safety regression set | PASS — 5 files, 46 tests |
+
 The two Vitest runs total 54 passing tests. External PostgreSQL, browser and live-provider checks were not claimed as local passes.

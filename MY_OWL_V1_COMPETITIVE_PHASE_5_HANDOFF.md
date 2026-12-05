@@ -5,4 +5,5 @@
 - Status in progress. See the progress file for verified implementation checkpoints.
 - Local checkpoint: focused regression 54/54 PASS, full TypeScript PASS, Phase 5 ESLint PASS, and web production build PASS.
 - This is a reviewed foundation, not Phase 5 closure: campaigns, organization notifications, risk/analytics/security-center routes and integrated customer workflows still require completion and acceptance tests.
+- Campaign POST/GET is locally integrated with workspace authorization, idempotency and exact-SHA evidence; lifecycle transitions, worker execution and reviewable PR generation remain gated and unfinished.
 - Production remains NO-GO. The approved migration baseline for IDs 024–027, trusted PostgreSQL per-job worker context, disposable PostgreSQL and Docker acceptance, recipe completeness in production, live GitHub/OAuth, staging and production approval remain open.
