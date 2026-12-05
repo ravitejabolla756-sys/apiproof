@@ -10,4 +10,5 @@
 - Finding workflow GET/PATCH is locally integrated with authenticated access, CSRF, optimistic concurrency and service-level authorization; PostgreSQL schema/RLS and full finding fixture acceptance remain open.
 - Organization risk GET is locally integrated with tenant context and completed-scan evidence/freshness reporting; filters, historical analytics and browser acceptance remain open.
 - Organization analytics GET/CSV is locally integrated with bounded date filters and persisted-record counts; runtime fixture, export authorization and dashboard acceptance remain open.
+- Security-center GET is locally integrated with redacted audit evidence, filter bounds and tenant authorization; dedicated runtime coverage and dashboard acceptance remain open.
 - Production remains NO-GO. The approved migration baseline for IDs 024–027, trusted PostgreSQL per-job worker context, disposable PostgreSQL and Docker acceptance, recipe completeness in production, live GitHub/OAuth, staging and production approval remain open.
