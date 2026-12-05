@@ -16,9 +16,11 @@
 - Enterprise OIDC fixtures: 5/5 passed.
 - COMP-44 data governance is locally implemented through a shared policy contract: private scanning and external processing gates, bounded redaction, same-tenant export authorization, repository disconnect planning and retention/legal-hold evaluation. No deletion or external processing executes.
 - Data governance fixtures: 5/5 passed; workspace role matrix now includes the auditor export capability.
+- COMP-45 private-runner foundations are locally implemented in a pure state machine: workspace/repository/source/operation/runner/expiry binding, registry digest validation, bounded leases, heartbeats, acknowledgements, cancellation, revocation and expiry. No runner is registered and no customer code executes.
+- Private-runner fixtures: 5/5 passed.
 
 No push, deployment, production access, live GitHub write, billing activation, external notification or customer-source transmission occurred.
 
 ## Next
 
-Continue with COMP-45 private-runner registration and job-lease contracts. Keep live SSO/SAML, source export and external processing disabled until approval.
+Continue with COMP-46 operational reliability contracts and the scheduler configuration failure investigation. Keep live SSO/SAML, source export, external processing and runner execution disabled until approval.

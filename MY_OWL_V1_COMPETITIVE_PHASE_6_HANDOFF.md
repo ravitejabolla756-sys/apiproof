@@ -10,3 +10,5 @@
 - Continue with COMP-44 data governance/privacy controls.
 - COMP-44 is locally implemented in `apps/web/src/lib/server/data-governance.ts`; source handling is private by default, exports are tenant/role constrained, redaction is bounded, and disconnect/retention plans preserve evidence. No destructive path was added.
 - Continue with COMP-45 private-runner registration and lease contracts.
+- COMP-45 is locally implemented in `apps/web/src/lib/server/private-runner.ts`; it is persistence-agnostic and fail-closed, with no arbitrary customer-code execution or production-secret access.
+- Continue with COMP-46 operational reliability and scheduler failure analysis.
