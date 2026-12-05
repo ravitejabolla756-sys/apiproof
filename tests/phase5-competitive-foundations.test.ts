@@ -10,6 +10,8 @@ import { getWorkspaceUsageSummary, recordWorkspaceUsage } from '../apps/web/src/
 import { listOrganizationNotificationPreviews, previewOrganizationNotification, summarizeOrganizationNotificationPreviews } from '../apps/web/src/lib/server/organization-notifications/preview.js';
 import { GET as riskGet } from '../apps/web/src/app/api/workspace/risk/route.js';
 import { GET as notificationPreviewGet } from '../apps/web/src/app/api/workspace/notifications/preview/route.js';
+import { GET as operationsGet } from '../apps/web/src/app/api/workspace/operations/route.js';
+import { readOrganizationOperations } from '../apps/web/src/lib/server/organization-operations/service.js';
 
 const TEST_DB_PATH = path.resolve('.tmp/test-phase5-foundations.db');
 
@@ -104,5 +106,22 @@ describe('Phase 5 competitive foundations', () => {
     const payload = await response.json() as { findings?: Array<{ id: string; severity: string }> };
     expect(payload.findings).toEqual([{ id: 'finding_phase5_critical', severity: 'critical', repositoryId, repositoryName: 'synthetic/risk', provider: 'github', changeId: 'change-risk', status: 'open', filePath: 'src/finding_phase5_critical.ts', lineNumber: 4, createdAt: now }]);
     await expect(riskGet(new Request('https://apiproof.test/api/workspace/risk?severity=unknown', { headers: { cookie: `apiproof_session=${session.id}` } }))).resolves.toMatchObject({ status: 400 });
+  });
+
+  it('composes tenant-scoped organization operations evidence without external actions', async () => {
+    const user = await createUserAsync('phase5-operations@apiproof.test', 'Pass123!#$', 'Phase 5 Operations');
+    const workspace = await getDefaultWorkspaceForUser(user.id);
+    const db = getDatabase();
+    const repositoryId = 'repo_phase5_operations';
+    const now = new Date().toISOString();
+    await db.execute(`INSERT INTO repositories (id, workspace_id, owner, name, full_name, github_repository_id, default_branch, status, created_at) VALUES (?, ?, 'synthetic', 'operations', 'synthetic/operations', 'gh_operations', 'main', 'active', ?)`, [repositoryId, workspace.id, now]);
+    await db.execute(`INSERT INTO scans (id, repository_id, sha, status, provider, started_at, completed_at) VALUES (?, ?, ?, 'completed', 'github', ?, ?)`, ['scan_phase5_operations', repositoryId, 'c'.repeat(40), now, now]);
+    await db.execute(`INSERT INTO findings (id, scan_id, repository_id, usage_id, change_id, provider, title, description, severity, confidence, file_path, line_number, symbol, status, reason, reason_codes, evidence, created_at) VALUES (?, ?, ?, ?, 'change-operations', 'github', 'Operations finding', 'Synthetic', 'critical', 0.9, 'src/app.ts', 1, 'run', 'open', 'Synthetic evidence', '[]', '{}', ?)`, ['finding_phase5_operations', 'scan_phase5_operations', repositoryId, 'usage_phase5_operations', now]);
+    const overview = await readOrganizationOperations(workspace.id, user.id);
+    expect(overview.risk).toMatchObject({ status: 'measured', completedRepositories: 1, openFindings: 1, criticalFindings: 1 });
+    expect(overview.notifications.delivery).toBe('disabled');
+    const response = await operationsGet(new Request('https://apiproof.test/api/workspace/operations', { headers: { cookie: `apiproof_session=${createSession(user.id).id}` } }));
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({ workspaceId: workspace.id, risk: { openFindings: 1 }, notifications: { delivery: 'disabled' } });
   });
 });

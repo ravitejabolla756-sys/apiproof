@@ -8,6 +8,7 @@ import { CompatibilityMap } from "@/components/dashboard/compatibility-map";
 import { ArrowUpRight, AlertTriangle, GitBranch, ArrowRight, CheckCircle2, RefreshCw, Plus, Loader2, ShieldCheck, ScanLine, ExternalLink, Megaphone, ActivitySquare, BarChart3, ShieldAlert, Gauge, Bell } from "lucide-react";
 import { ConnectRepoModal } from "@/components/dashboard/connect-repo-modal";
 import { parseOverviewResponse, type OverviewData } from "@/lib/dashboard-overview-contract";
+import { OrganizationOperationsPanel } from "@/components/dashboard/organization-operations-panel";
 
 export default function DashboardOverviewPage() {
   const [data, setData] = useState<OverviewData | null>(null);
@@ -156,6 +157,7 @@ export default function DashboardOverviewPage() {
             { href: '/dashboard/notifications', label: 'Notifications', description: 'Record and inspect no-delivery organization previews.', icon: Bell },
           ].map(({ href, label, description, icon: Icon }) => <Link key={href} href={href} className="group rounded-2xl border border-[#E8E8E5] bg-[#F6F6F4] p-4 transition-colors hover:border-purple-300 hover:bg-purple-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-700"><div className="flex items-center justify-between gap-3"><Icon className="h-4 w-4 text-purple-700" aria-hidden="true" /><ArrowUpRight className="h-3.5 w-3.5 text-[#686868] transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" aria-hidden="true" /></div><h3 className="mt-3 text-sm font-semibold text-[#111111]">{label}</h3><p className="mt-1 text-[11px] leading-relaxed text-[#686868]">{description}</p></Link>)}
         </div>
+        <OrganizationOperationsPanel />
       </section>
 
       <div className="rounded-[24px] border border-[#E8E8E5] bg-white p-6 shadow-xs">
