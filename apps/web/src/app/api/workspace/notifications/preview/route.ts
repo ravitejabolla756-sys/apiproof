@@ -1,8 +1,24 @@
 import { NextResponse } from 'next/server';
 import { extractSessionId, getCurrentUser } from '@/lib/server/auth.js';
-import { previewOrganizationNotification, type OrganizationNotificationEvent } from '@/lib/server/organization-notifications/preview.js';
+import { listOrganizationNotificationPreviews, previewOrganizationNotification, type OrganizationNotificationEvent } from '@/lib/server/organization-notifications/preview.js';
 import { PRIVATE_NO_STORE_HEADERS, resolveWorkspaceForRequest } from '@/lib/server/organization-route.js';
 import { assertCsrfProtection, badRequestResponse, forbiddenCsrfResponse } from '@/lib/server/validation.js';
+
+export async function GET(req: Request) {
+  const user = await getCurrentUser(req);
+  if (!user) return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401, headers: PRIVATE_NO_STORE_HEADERS });
+  try {
+    const workspace = await resolveWorkspaceForRequest(req, user.id);
+    const repositoryId = new URL(req.url).searchParams.get('repositoryId') ?? undefined;
+    const sessionId = extractSessionId(req);
+    const previews = await listOrganizationNotificationPreviews({ workspaceId: workspace.id, actorUserId: user.id, ...(repositoryId ? { repositoryId } : {}), ...(sessionId ? { sessionId } : {}) });
+    return NextResponse.json({ previews }, { headers: PRIVATE_NO_STORE_HEADERS });
+  } catch (error) {
+    const code = error instanceof Error ? error.message : 'ORGANIZATION_NOTIFICATION_FAILED';
+    const status = code.includes('FORBIDDEN') ? 403 : code.includes('NOT_FOUND') ? 404 : code.includes('UNAVAILABLE') ? 503 : 400;
+    return NextResponse.json({ error: 'Notification previews could not be loaded.', code }, { status, headers: PRIVATE_NO_STORE_HEADERS });
+  }
+}
 
 export async function POST(req: Request) {
   const csrf = assertCsrfProtection(req);

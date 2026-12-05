@@ -6,7 +6,7 @@ import { closeDatabase, getDatabase, initDatabase } from '../apps/web/src/lib/se
 import { createUserAsync } from '../apps/web/src/lib/server/auth.js';
 import { getDefaultWorkspaceForUser } from '../apps/web/src/lib/server/workspace-service.js';
 import { getWorkspaceUsageSummary, recordWorkspaceUsage } from '../apps/web/src/lib/server/billing/service.js';
-import { previewOrganizationNotification } from '../apps/web/src/lib/server/organization-notifications/preview.js';
+import { listOrganizationNotificationPreviews, previewOrganizationNotification } from '../apps/web/src/lib/server/organization-notifications/preview.js';
 
 const TEST_DB_PATH = path.resolve('.tmp/test-phase5-foundations.db');
 
@@ -73,5 +73,6 @@ describe('Phase 5 competitive foundations', () => {
       { channel: 'slack', enabled: false, delivery: 'not_configured' },
     ]);
     expect(await getDatabase().queryOne<{ count: number }>('SELECT COUNT(*) AS count FROM organization_notification_preview_records WHERE workspace_id = ?', [workspace.id])).toMatchObject({ count: 1 });
+    await expect(listOrganizationNotificationPreviews({ workspaceId: workspace.id, actorUserId: user.id })).resolves.toMatchObject([{ id: preview.id, repositoryId, eventType: 'findings' }]);
   });
 });

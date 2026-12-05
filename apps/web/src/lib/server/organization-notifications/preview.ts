@@ -34,6 +34,13 @@ export interface OrganizationNotificationPreview {
   createdAt: string;
 }
 
+export interface OrganizationNotificationPreviewReader {
+  workspaceId: string;
+  actorUserId: string;
+  repositoryId?: string;
+  sessionId?: string;
+}
+
 function invalid(): never { throw new Error('ORGANIZATION_NOTIFICATION_INVALID_INPUT'); }
 
 function validateInput(input: OrganizationNotificationPreviewInput): void {
@@ -78,6 +85,53 @@ export async function previewOrganizationNotification(
         (id, workspace_id, actor_user_id, repository_id, event_type, subject_id, decisions_json, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, [id, input.workspaceId, input.actorUserId, input.repositoryId, input.eventType, input.subjectId, JSON.stringify(decisions), createdAt]);
       return { id, workspaceId: input.workspaceId, repositoryId: input.repositoryId, eventType: input.eventType, subjectId: input.subjectId, decisions, createdAt };
+    }, input.sessionId);
+  } catch (error) {
+    if (error instanceof PostgresTenantContextError) throw new Error('ORGANIZATION_NOTIFICATION_NOT_FOUND', { cause: error });
+    throw error;
+  }
+}
+
+function parseStoredDecisions(value: string): OrganizationNotificationDecision[] {
+  try {
+    const raw = JSON.parse(value) as unknown;
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((item): item is OrganizationNotificationDecision => {
+      if (!item || typeof item !== 'object') return false;
+      const candidate = item as Record<string, unknown>;
+      return ['in_app', 'email', 'slack'].includes(String(candidate.channel))
+        && typeof candidate.enabled === 'boolean'
+        && ['preview_only', 'not_configured', 'blocked'].includes(String(candidate.delivery));
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function listOrganizationNotificationPreviews(
+  input: OrganizationNotificationPreviewReader,
+  db: DatabaseAdapter = getDatabase(),
+): Promise<OrganizationNotificationPreview[]> {
+  if (![input.workspaceId, input.actorUserId].every((value) => validateSafeId(value).valid)
+      || (input.repositoryId !== undefined && !validateSafeId(input.repositoryId).valid)) invalid();
+  if (db.engine !== 'sqlite') throw new Error('ORGANIZATION_NOTIFICATION_UNAVAILABLE');
+  try {
+    return await withPostgresTenantContext(db, input.actorUserId, input.workspaceId, async (tx) => {
+      const member = await tx.queryOne<{ role: string }>(
+        'SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?', [input.workspaceId, input.actorUserId],
+      );
+      if (!member || !workspaceRoleCan(member.role, 'audit:read')) throw new Error('ORGANIZATION_NOTIFICATION_FORBIDDEN');
+      const rows = await tx.query<Record<string, unknown>>(`
+        SELECT id, workspace_id, repository_id, event_type, subject_id, decisions_json, created_at
+        FROM organization_notification_preview_records
+        WHERE workspace_id = ?${input.repositoryId ? ' AND repository_id = ?' : ''}
+        ORDER BY created_at DESC, id DESC LIMIT 50
+      `, input.repositoryId ? [input.workspaceId, input.repositoryId] : [input.workspaceId]);
+      return rows.map((row) => ({
+        id: String(row.id), workspaceId: String(row.workspace_id), repositoryId: String(row.repository_id),
+        eventType: String(row.event_type) as OrganizationNotificationEvent, subjectId: String(row.subject_id),
+        decisions: parseStoredDecisions(String(row.decisions_json)), createdAt: String(row.created_at),
+      }));
     }, input.sessionId);
   } catch (error) {
     if (error instanceof PostgresTenantContextError) throw new Error('ORGANIZATION_NOTIFICATION_NOT_FOUND', { cause: error });
