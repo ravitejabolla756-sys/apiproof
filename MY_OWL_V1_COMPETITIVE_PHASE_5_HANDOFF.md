@@ -1,7 +1,7 @@
 # MY OWL V1 Competitive Phase 5 Handoff
 
 - Branch `codex/v1-competitive-phase-5`
-- Latest implementation checkpoint `bfda3c98f2c4efdc4fc3a1a04026d240b915dc6a`; this documentation update creates the next local checkpoint.
+- Latest implementation checkpoint `01b99b74abb294e49cf99606ce949f40ff10eb24`; this documentation update creates the next local checkpoint.
 - Starting commit `8c1f4f885c1dff77d2b6bacbe949574d2b3a36c5`
 - Status in progress. See the progress file for verified implementation checkpoints.
 - Local checkpoint: focused regression 54/54 PASS, full TypeScript PASS, Phase 5 ESLint PASS, and web production build PASS.
@@ -22,6 +22,7 @@
 - Notifications now include a read-only organization preview-history panel with an explicit `No delivery` state; external delivery remains disabled.
 - Repository detail now shows tenant-scoped ownership evidence and source provenance; assignment writes remain behind the existing workspace-settings authorization boundary.
 - Finding detail now shows tenant-scoped workflow state and bounded history; assignment, transition and suppression writes remain behind the existing CSRF, role, optimistic-version and evidence gates.
+- Security center now exposes bounded audit filters and older-event pagination; event payloads remain redacted and tenant-scoped, with no mutation path added.
 - Complete named Phase 5 tests pass 15/15; owner authorization is enforced in campaign creation.
 - Repository-wide Vitest regression passes 231/234 files and 1,753/1,788 tests, with 3 files skipped, 16 tests skipped and 19 todo; this does not replace external PostgreSQL, staging or live-provider acceptance.
 - Production remains NO-GO. The approved migration baseline for IDs 024–027, trusted PostgreSQL per-job worker context, disposable PostgreSQL and Docker acceptance, recipe completeness in production, live GitHub/OAuth, staging and production approval remain open.
