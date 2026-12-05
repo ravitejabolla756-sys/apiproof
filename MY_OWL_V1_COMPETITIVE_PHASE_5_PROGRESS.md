@@ -7,7 +7,7 @@
 
 ## Verified local implementation checkpoint
 
-- Current local implementation checkpoint before this documentation commit: `2d09c2bf9115e183894e8f19086a7aab61cdb65d` on `codex/v1-competitive-phase-5`; worktree clean.
+- Current local implementation checkpoint before this documentation commit: `06b3d038f47b15f440ac56c3f35bf4fafb6dcac6` on `codex/v1-competitive-phase-5`; worktree clean.
 
 - Added additive SQLite foundations for campaigns, finding workflow events, organization notification previews and keyed workspace usage events. No production migration ID was added and no PostgreSQL schema was installed.
 - Added exact-SHA and complete-scan evidence checks, bounded CODEOWNERS parsing with last-match precedence, and coordinated finding workflow state with optimistic revisions, assignment, suppression and audit events.
@@ -50,5 +50,6 @@
 - Added tenant-scoped organization notification policy reads and owner/admin writes for channel enablement, severity thresholds, and optional provider/repository filters. Policies only affect preview decisions, emit redacted audit evidence, and never enqueue delivery.
 - Included `notification.*` audit actions in the security-center allowlist and added filtered visibility regression coverage, so policy changes are not recorded outside the authorized security view.
 - Added the notification policy dashboard panel. Authorized members can inspect effective preview rules; only owner/admin roles can edit channel, severity, provider and repository filters, with explicit preview-only status and no delivery path.
+- Added idempotent `migration_generations` and `verification_executions` usage events at the proposal and verification-job transaction boundaries. Stable resource IDs prevent duplicate charging while preserving the existing free-beta and no-live-billing gates.
 
 COMP-33, COMP-34, COMP-36, COMP-38, COMP-40 and COMP-41 remain partial because independently verified PostgreSQL/staging evidence and portions of the complete customer journey are not complete. COMP-35 now has single and bounded bulk route integration, but still requires broader runtime acceptance; COMP-37 remains locally integrated with external CODEOWNERS and PostgreSQL evidence open. Production remains NO-GO.
