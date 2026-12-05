@@ -13,5 +13,7 @@
 - Focused Vitest: 54 tests passed. Full workspace TypeScript validation, Phase 5 ESLint scope and the web production build passed.
 - Added the first authenticated campaign API slice: POST creates an idempotent DRAFT from authorized workspace repositories and exact-SHA complete-scan evidence; GET returns bounded progress and per-finding verification state. It performs no external scan, GitHub write or PR action.
 - Campaign contract and regression coverage now pass in the expanded 46-test run.
+- Added a tenant-scoped organization notification preview service and authenticated POST route. It records channel decisions only; email, Slack and other external delivery remain disabled.
+- Phase 5 foundation regression now includes the notification preview and passes 4/4.
 
 COMP-33, COMP-34, COMP-36, COMP-38, COMP-40 and COMP-41 remain partial because customer-facing routes/dashboard integration and independently verified PostgreSQL/staging evidence are not complete. COMP-35 and COMP-37 have local service/parser foundations but still require route integration and broader acceptance coverage. Production remains NO-GO.

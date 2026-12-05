@@ -1,0 +1,86 @@
+import { randomUUID } from 'node:crypto';
+import type { DatabaseAdapter } from '../db/types.js';
+import { getDatabase } from '../db/index.js';
+import { withPostgresTenantContext, PostgresTenantContextError } from '../db/postgres-tenant-context.js';
+import { validateSafeId } from '../validation.js';
+import { workspaceRoleCan } from '../workspace-policy.js';
+
+export type OrganizationNotificationEvent = 'security' | 'findings' | 'scan_failure' | 'migration' | 'provider_change';
+export type OrganizationNotificationChannel = 'in_app' | 'email' | 'slack';
+
+export interface OrganizationNotificationPreviewInput {
+  workspaceId: string;
+  actorUserId: string;
+  repositoryId: string;
+  eventType: OrganizationNotificationEvent;
+  subjectId: string;
+  severity?: 'low' | 'medium' | 'high' | 'critical';
+  sessionId?: string;
+}
+
+export interface OrganizationNotificationDecision {
+  channel: OrganizationNotificationChannel;
+  enabled: boolean;
+  delivery: 'preview_only' | 'not_configured' | 'blocked';
+}
+
+export interface OrganizationNotificationPreview {
+  id: string;
+  workspaceId: string;
+  repositoryId: string;
+  eventType: OrganizationNotificationEvent;
+  subjectId: string;
+  decisions: OrganizationNotificationDecision[];
+  createdAt: string;
+}
+
+function invalid(): never { throw new Error('ORGANIZATION_NOTIFICATION_INVALID_INPUT'); }
+
+function validateInput(input: OrganizationNotificationPreviewInput): void {
+  if (![input.workspaceId, input.actorUserId, input.repositoryId, input.subjectId].every((value) => validateSafeId(value).valid)) invalid();
+  if (!['security', 'findings', 'scan_failure', 'migration', 'provider_change'].includes(input.eventType)) invalid();
+  if (input.severity && !['low', 'medium', 'high', 'critical'].includes(input.severity)) invalid();
+}
+
+export async function previewOrganizationNotification(
+  input: OrganizationNotificationPreviewInput,
+  db: DatabaseAdapter = getDatabase(),
+): Promise<OrganizationNotificationPreview> {
+  validateInput(input);
+  if (db.engine !== 'sqlite') throw new Error('ORGANIZATION_NOTIFICATION_UNAVAILABLE');
+  try {
+    return await withPostgresTenantContext(db, input.actorUserId, input.workspaceId, async (tx) => {
+      const member = await tx.queryOne<{ role: string }>(
+        'SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?', [input.workspaceId, input.actorUserId],
+      );
+      if (!member || !workspaceRoleCan(member.role, 'audit:read')) throw new Error('ORGANIZATION_NOTIFICATION_FORBIDDEN');
+      const repository = await tx.queryOne<{ id: string }>(
+        "SELECT id FROM repositories WHERE id = ? AND workspace_id = ? AND lifecycle = 'active'", [input.repositoryId, input.workspaceId],
+      );
+      if (!repository) throw new Error('ORGANIZATION_NOTIFICATION_NOT_FOUND');
+      const policies = await tx.query<{ channel: OrganizationNotificationChannel; enabled: number | boolean; minimum_severity: string | null }>(
+        'SELECT channel, enabled, minimum_severity FROM organization_notification_preview_policies WHERE workspace_id = ?', [input.workspaceId],
+      );
+      const configured = new Map(policies.map((policy) => [policy.channel, policy]));
+      const channels: OrganizationNotificationChannel[] = ['in_app', 'email', 'slack'];
+      const severityOrder = { low: 0, medium: 1, high: 2, critical: 3 };
+      const decisions = channels.map((channel): OrganizationNotificationDecision => {
+        const policy = configured.get(channel);
+        const minimum = policy?.minimum_severity as keyof typeof severityOrder | null | undefined;
+        const meetsSeverity = !input.severity || !minimum || severityOrder[input.severity] >= severityOrder[minimum];
+        if (!policy && channel !== 'in_app') return { channel, enabled: false, delivery: 'not_configured' };
+        if (!meetsSeverity || policy?.enabled === false || policy?.enabled === 0) return { channel, enabled: false, delivery: 'blocked' };
+        return { channel, enabled: true, delivery: 'preview_only' };
+      });
+      const id = `onp_${randomUUID()}`;
+      const createdAt = new Date().toISOString();
+      await tx.execute(`INSERT INTO organization_notification_preview_records
+        (id, workspace_id, actor_user_id, repository_id, event_type, subject_id, decisions_json, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, [id, input.workspaceId, input.actorUserId, input.repositoryId, input.eventType, input.subjectId, JSON.stringify(decisions), createdAt]);
+      return { id, workspaceId: input.workspaceId, repositoryId: input.repositoryId, eventType: input.eventType, subjectId: input.subjectId, decisions, createdAt };
+    }, input.sessionId);
+  } catch (error) {
+    if (error instanceof PostgresTenantContextError) throw new Error('ORGANIZATION_NOTIFICATION_NOT_FOUND', { cause: error });
+    throw error;
+  }
+}
