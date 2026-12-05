@@ -11,6 +11,21 @@ type Operations = {
   usage: { status: string; planId: string | null; subscriptionStatus: string | null; metrics: Record<string, { current: number; limit: number | null; allowed: boolean }> };
 };
 
+function isUsageMetrics(value: unknown): value is Operations['usage']['metrics'] {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  return Object.values(value).every((metric) => (
+    !!metric && typeof metric === 'object'
+    && typeof (metric as { current?: unknown }).current === 'number'
+    && Number.isFinite((metric as { current: number }).current)
+    && (metric as { current: number }).current >= 0
+    && ((metric as { limit?: unknown }).limit === null
+      || (typeof (metric as { limit?: unknown }).limit === 'number'
+        && Number.isFinite((metric as { limit: number }).limit)
+        && (metric as { limit: number }).limit >= 0))
+    && typeof (metric as { allowed?: unknown }).allowed === 'boolean'
+  ));
+}
+
 function isOperations(value: unknown): value is Operations {
   if (!value || typeof value !== 'object') return false;
   const candidate = value as Partial<Operations>;
@@ -24,7 +39,7 @@ function isOperations(value: unknown): value is Operations {
     && typeof campaigns?.status === 'string' && typeof campaigns.total === 'number' && Number.isFinite(campaigns.total) && campaigns.total >= 0
     && typeof notifications?.status === 'string' && typeof notifications.previewRecords === 'number' && Number.isFinite(notifications.previewRecords) && notifications.previewRecords >= 0 && notifications.delivery === 'disabled'
     && typeof audit?.status === 'string' && typeof audit.recentEvents === 'number' && Number.isFinite(audit.recentEvents) && audit.recentEvents >= 0 && audit.redacted === true
-    && typeof usage?.status === 'string' && (usage.planId === null || typeof usage.planId === 'string') && (usage.subscriptionStatus === null || typeof usage.subscriptionStatus === 'string') && typeof usage.metrics === 'object';
+    && typeof usage?.status === 'string' && (usage.planId === null || typeof usage.planId === 'string') && (usage.subscriptionStatus === null || typeof usage.subscriptionStatus === 'string') && isUsageMetrics(usage.metrics);
 }
 
 export function OrganizationOperationsPanel() {

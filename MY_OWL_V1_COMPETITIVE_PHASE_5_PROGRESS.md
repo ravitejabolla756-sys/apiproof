@@ -66,3 +66,5 @@ COMP-33, COMP-34, COMP-36, COMP-38, COMP-40 and COMP-41 are locally integrated b
 Checkpoint `76fa89d396ecead1d15a8c647a4bcd240500f82f` adds measured billing/usage evidence to the tenant-scoped operations overview. Missing subscription storage remains explicitly unavailable, preserving the read-only and no-billing side-effect boundary.
 
 Checkpoint `858c9dbfb200c8ce649cf259b62d781952272659` records the follow-up measured-subscription regression and successful web production build.
+
+The current uncommitted hardening validates every usage metric shape (finite nonnegative counts/limits and boolean allowance) before rendering; malformed usage payloads now fail closed.
