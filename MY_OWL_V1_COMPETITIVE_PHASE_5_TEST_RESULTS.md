@@ -68,6 +68,10 @@ PostgreSQL and Docker runtime results require independently verified disposable 
 | Campaign-to-finding review navigation typecheck/lint | PASS |
 | Expanded Phase 5 regression after campaign-to-finding navigation | PASS — 6 files, 22 tests |
 | Web production build after campaign-to-finding navigation | PASS — 99 static pages generated; campaign detail compiled; existing Next ESLint advisory only |
+| Notification policy service/API typecheck/lint | PASS |
+| Notification policy contract tests | PASS — included in focused suite; 5 tests |
+| Expanded Phase 5 regression after notification policies | PASS — 6 files, 23 tests |
+| Web production build after notification policies | PASS — 100 static pages generated; `/api/workspace/notifications/policies` compiled; existing Next ESLint advisory only |
 
 The two Vitest runs total 54 passing tests. External PostgreSQL, browser and live-provider checks were not claimed as local passes.
 

@@ -1,7 +1,7 @@
 # MY OWL V1 Competitive Phase 5 Handoff
 
 - Branch `codex/v1-competitive-phase-5`
-- Latest implementation checkpoint `ab10c5a00a4384e501a419186c49218ee28687f4`; this documentation update creates the next local checkpoint.
+- Latest implementation checkpoint `179781c4ba017aac322c97892493fc23ba7bde56`; this documentation update creates the next local checkpoint.
 - Starting commit `8c1f4f885c1dff77d2b6bacbe949574d2b3a36c5`
 - Status in progress. See the progress file for verified implementation checkpoints.
 - Local checkpoint: focused regression 54/54 PASS, full TypeScript PASS, Phase 5 ESLint PASS, and web production build PASS.
@@ -31,6 +31,7 @@
 - Finding detail now exposes owner/admin-only assignment, lifecycle transition and suppression controls. Writes remain evidence-bound, CSRF-protected, optimistic-versioned and server-authorized; no external action is triggered.
 - Bulk finding workflow PATCH is now exposed with a 20-item cap, per-finding repository authorization, shared optimistic-version validation and all-or-nothing transaction semantics.
 - Campaign detail links each persisted finding to the authorized finding review/workflow surface; no new data source or external action was introduced.
+- Organization notification policies now have a tenant-scoped GET/PATCH contract. Writes require workspace settings capability, validate active repository filters, record a redacted audit event, and return `preview_only`; real delivery remains disabled.
 - Complete named Phase 5 tests pass 15/15; owner authorization is enforced in campaign creation.
 - Repository-wide Vitest regression passes 231/234 files and 1,753/1,788 tests, with 3 files skipped, 16 tests skipped and 19 todo; this does not replace external PostgreSQL, staging or live-provider acceptance.
 - Production remains NO-GO. The approved migration baseline for IDs 024–027, trusted PostgreSQL per-job worker context, disposable PostgreSQL and Docker acceptance, recipe completeness in production, live GitHub/OAuth, staging and production approval remain open.
