@@ -427,6 +427,7 @@ async function persistPullRequestRecord(
         now,
       ]);
       await recordWorkspaceUsage(params.workspaceId, 'draft_prs', undefined, tenantTx);
+      await recordWorkspaceUsage(params.workspaceId, 'migration_generations', params.migrationId, tenantTx);
     }, params.sessionId);
 
     return {

@@ -49,6 +49,17 @@ describe('Phase 7 — Workspace Billing Foundation', () => {
     }
   });
 
+  it('records extended resource metering idempotently by workspace and resource', async () => {
+    const user = await createUserAsync('extended-metering@apiproof.test', 'Pass123!#$', 'Extended Metering');
+    const workspace = await getDefaultWorkspaceForUser(user.id);
+    await recordWorkspaceUsage(workspace.id, 'migration_generations', 'migration-1');
+    await recordWorkspaceUsage(workspace.id, 'migration_generations', 'migration-1');
+    await recordWorkspaceUsage(workspace.id, 'verification_executions', 'verification-1');
+    const summary = await getWorkspaceUsageSummary(workspace.id);
+    expect(summary.metrics.migrationGenerations.current).toBe(1);
+    expect(summary.metrics.verificationExecutions.current).toBe(1);
+  });
+
   // -------------------------------------------------------------------------
   // TEST 1: Workspace Isolation
   // -------------------------------------------------------------------------

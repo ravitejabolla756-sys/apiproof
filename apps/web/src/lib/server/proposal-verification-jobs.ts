@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { requireAuthoritativeDefaultBranch } from '@apiproof/core';
 import { getDatabase } from './db/index.js';
-import { checkWorkspaceLimit } from './billing/service.js';
+import { checkWorkspaceLimit, recordWorkspaceUsage } from './billing/service.js';
 import { requireMigrationAccess } from './workspace-service.js';
 import { hasReadyVerificationWorker } from './verification-worker-registry.js';
 import type { DatabaseAdapter } from './db/types.js';
@@ -61,6 +61,7 @@ export async function enqueueMigrationProposal(migrationId: string, userId: stri
         claimed_by = NULL, lease_expires_at = NULL, error_category = NULL, error_message = NULL, result_json = NULL, updated_at = ? WHERE id = ?`,
       [userId, baselineSha, now, existing.id]);
       await invalidateFailedMigrationArtifacts(tx, migrationId);
+      await recordWorkspaceUsage(workspace.id, 'verification_executions', existing.id, tx);
     });
     return { jobId: existing.id, status: 'verification_in_progress' };
   }
@@ -72,6 +73,7 @@ export async function enqueueMigrationProposal(migrationId: string, userId: stri
         (id, migration_id, workspace_id, repository_id, requested_by, baseline_sha, status, attempt_count, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?)`,
       [jobId, migrationId, workspace.id, repository.id, userId, baselineSha, now, now]);
+      await recordWorkspaceUsage(workspace.id, 'verification_executions', jobId, tx);
       await invalidateFailedMigrationArtifacts(tx, migrationId);
     });
   } catch {
