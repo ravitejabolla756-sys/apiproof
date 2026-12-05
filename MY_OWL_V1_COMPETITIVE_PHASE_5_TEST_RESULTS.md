@@ -29,12 +29,14 @@ PostgreSQL and Docker runtime results require independently verified disposable 
 | Campaign lifecycle route/service typecheck/lint | PASS |
 | Analytics/security dashboard typecheck/lint | PASS |
 | `pnpm --filter @apiproof/web build` after dashboard integration | PASS — 98 static pages generated, including `/dashboard/usage`, `/dashboard/campaigns`, `/dashboard/risk`, and the repository ownership API; existing Next ESLint advisory only |
-| Complete named Phase 5 test set | PASS — 4 files, 15 tests |
+| Complete named Phase 5 test set | PASS — 6 files, 21 tests |
 
 | Campaign list/dashboard regression after final integration | PASS — 4 files, 15 tests |
 | Campaign detail route build | PASS — dynamic `/dashboard/campaigns/[id]` route compiled successfully |
 | Notification preview dashboard typecheck/lint | PASS |
 | Web production build after notification preview dashboard | PASS — 98 static pages generated; existing Next ESLint advisory only |
+| Repository ownership dashboard typecheck/lint | PASS |
+| Web production build after repository ownership dashboard | PASS — 98 static pages generated; dynamic repository detail route compiled; existing Next ESLint advisory only |
 
 The two Vitest runs total 54 passing tests. External PostgreSQL, browser and live-provider checks were not claimed as local passes.
 
