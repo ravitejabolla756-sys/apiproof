@@ -7,7 +7,7 @@
 
 ## Verified local implementation checkpoint
 
-- Current local checkpoint: `d831513090fac62bf7b901287f5e281c0cbe421f` on `codex/v1-competitive-phase-5`; worktree clean.
+- Current local checkpoint before this documentation commit: `37bccc6488b214bb6129ab5b7790d8292c3709b7` on `codex/v1-competitive-phase-5`; worktree clean.
 
 - Added additive SQLite foundations for campaigns, finding workflow events, organization notification previews and keyed workspace usage events. No production migration ID was added and no PostgreSQL schema was installed.
 - Added exact-SHA and complete-scan evidence checks, bounded CODEOWNERS parsing with last-match precedence, and coordinated finding workflow state with optimistic revisions, assignment, suppression and audit events.
