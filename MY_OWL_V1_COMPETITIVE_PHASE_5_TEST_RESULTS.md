@@ -72,6 +72,9 @@ PostgreSQL and Docker runtime results require independently verified disposable 
 | Notification policy contract tests | PASS — included in focused suite; 5 tests |
 | Expanded Phase 5 regression after notification policies | PASS — 6 files, 23 tests |
 | Web production build after notification policies | PASS — 100 static pages generated; `/api/workspace/notifications/policies` compiled; existing Next ESLint advisory only |
+| Notification audit visibility typecheck/lint | PASS |
+| Security-center notification audit regression | PASS — 1 file, 4 tests |
+| Expanded Phase 5 regression after notification audit visibility | PASS — 6 files, 24 tests |
 
 The two Vitest runs total 54 passing tests. External PostgreSQL, browser and live-provider checks were not claimed as local passes.
 
