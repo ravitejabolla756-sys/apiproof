@@ -7,7 +7,7 @@
 
 ## Verified local implementation checkpoint
 
-- Current local implementation checkpoint before this documentation commit: `54ca1b7126302a95976114f7577b18995936baff` on `codex/v1-competitive-phase-5`; worktree clean.
+- Current local implementation checkpoint before this documentation commit: `0f71914afc57ac9ee4a0d6f3071cf47aef7cf53a` on `codex/v1-competitive-phase-5`; worktree clean.
 
 - Added additive SQLite foundations for campaigns, finding workflow events, organization notification previews and keyed workspace usage events. No production migration ID was added and no PostgreSQL schema was installed.
 - Added exact-SHA and complete-scan evidence checks, bounded CODEOWNERS parsing with last-match precedence, and coordinated finding workflow state with optimistic revisions, assignment, suppression and audit events.
@@ -44,5 +44,6 @@
 - Added bounded UTC period controls to organization analytics and preserves the selected period in the measured CSV export link. Invalid periods remain rejected by the server contract.
 - Added a tenant-authorized notification preview form that selects an active workspace repository, event type, subject identifier and severity. It records preview decisions only and clearly reports that no notification was delivered.
 - Added an Organization Operations section to the main dashboard linking campaigns, risk, analytics, security, usage and notification preview surfaces. The section is navigation-only and preserves each route's independent authorization and external-action gates.
+- Added owner/admin-only finding workflow controls for assignment, lifecycle transitions and suppression. Each write uses the current evidence-bound optimistic version, reason and existing CSRF/capability gates; no external action is triggered.
 
 COMP-33, COMP-34, COMP-36, COMP-38, COMP-40 and COMP-41 remain partial because customer-facing routes/dashboard integration and independently verified PostgreSQL/staging evidence are not complete. COMP-35 and COMP-37 have local service/parser foundations but still require route integration and broader acceptance coverage. Production remains NO-GO.

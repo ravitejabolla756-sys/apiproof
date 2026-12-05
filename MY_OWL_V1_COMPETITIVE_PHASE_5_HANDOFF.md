@@ -1,7 +1,7 @@
 # MY OWL V1 Competitive Phase 5 Handoff
 
 - Branch `codex/v1-competitive-phase-5`
-- Latest implementation checkpoint `54ca1b7126302a95976114f7577b18995936baff`; this documentation update creates the next local checkpoint.
+- Latest implementation checkpoint `0f71914afc57ac9ee4a0d6f3071cf47aef7cf53a`; this documentation update creates the next local checkpoint.
 - Starting commit `8c1f4f885c1dff77d2b6bacbe949574d2b3a36c5`
 - Status in progress. See the progress file for verified implementation checkpoints.
 - Local checkpoint: focused regression 54/54 PASS, full TypeScript PASS, Phase 5 ESLint PASS, and web production build PASS.
@@ -28,6 +28,7 @@
 - Analytics now exposes the API's bounded UTC period selector and exports exactly the measured period; no synthetic latency or completion metrics were added.
 - Notifications now permit an authorized user to record an organization preview from the dashboard; repository identity is selected from the tenant-scoped repository API and delivery remains disabled.
 - Main dashboard now provides an organization-operations navigation strip across the Phase 5 surfaces; it does not aggregate or duplicate evidence and therefore cannot overstate completeness.
+- Finding detail now exposes owner/admin-only assignment, lifecycle transition and suppression controls. Writes remain evidence-bound, CSRF-protected, optimistic-versioned and server-authorized; no external action is triggered.
 - Complete named Phase 5 tests pass 15/15; owner authorization is enforced in campaign creation.
 - Repository-wide Vitest regression passes 231/234 files and 1,753/1,788 tests, with 3 files skipped, 16 tests skipped and 19 todo; this does not replace external PostgreSQL, staging or live-provider acceptance.
 - Production remains NO-GO. The approved migration baseline for IDs 024–027, trusted PostgreSQL per-job worker context, disposable PostgreSQL and Docker acceptance, recipe completeness in production, live GitHub/OAuth, staging and production approval remain open.
