@@ -63,6 +63,7 @@ describe('workspace role capability policy', () => {
         'verification:execute',
         'github:publish',
         'api_credentials:manage',
+        'data:export',
         'audit:read',
       ]),
       engineering_manager: new Set([
@@ -74,7 +75,7 @@ describe('workspace role capability policy', () => {
       developer: new Set(['workspace:read', 'repository:read', 'repository:write', 'integration:manage', 'migration:campaign', 'verification:execute']),
       security_reviewer: new Set(['workspace:read', 'repository:read', 'provider_rules:review', 'compatibility:manage', 'finding:assign', 'finding:suppress', 'verification:execute', 'audit:read']),
       billing_admin: new Set(['workspace:read', 'billing:manage', 'audit:read']),
-      auditor: new Set(['workspace:read', 'repository:read', 'audit:read']),
+      auditor: new Set(['workspace:read', 'repository:read', 'audit:read', 'data:export']),
       member: new Set([
         'workspace:read',
         'repository:read',

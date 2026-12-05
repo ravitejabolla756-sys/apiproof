@@ -9,6 +9,8 @@
 | Targeted ESLint | PASS |
 | `tests/enterprise-oidc.test.ts` | PASS — 1 file, 5 tests |
 | OIDC configuration/provider enablement | PASS — enabling a provider is rejected until explicit acceptance |
+| `tests/data-governance.test.ts` | PASS — 1 file, 5 tests |
+| Data governance/export/redaction | PASS — private default, cross-tenant export denial, disconnect retention and legal-hold decisions covered |
 | PostgreSQL RLS/grants | BLOCKED_EXTERNAL — no approved disposable PostgreSQL runtime in this task |
 | Hosted/browser acceptance | NOT_RUN — no deployment or external write authorized |
 

@@ -26,6 +26,7 @@ export const WORKSPACE_CAPABILITIES = [
   'verification:execute',
   'github:publish',
   'api_credentials:manage',
+  'data:export',
   'billing:manage',
   'audit:read',
 ] as const;
@@ -61,6 +62,7 @@ const ROLE_CAPABILITIES: Readonly<Record<WorkspaceRole, ReadonlySet<WorkspaceCap
     'verification:execute',
     'github:publish',
     'api_credentials:manage',
+    'data:export',
     'audit:read',
   ]),
   engineering_manager: new Set([
@@ -78,7 +80,7 @@ const ROLE_CAPABILITIES: Readonly<Record<WorkspaceRole, ReadonlySet<WorkspaceCap
     'finding:assign', 'finding:suppress', 'verification:execute', 'audit:read',
   ]),
   billing_admin: new Set(['workspace:read', 'billing:manage', 'audit:read']),
-  auditor: new Set(['workspace:read', 'repository:read', 'audit:read']),
+  auditor: new Set(['workspace:read', 'repository:read', 'audit:read', 'data:export']),
   member: new Set(['workspace:read', 'repository:read', 'repository:write', 'integration:manage', 'audit:read']),
 };
 

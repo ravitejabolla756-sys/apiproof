@@ -14,9 +14,11 @@
 - Targeted ESLint passed.
 - COMP-43 OIDC foundations are locally implemented without a live route: discovery endpoint origin checks, disabled-by-default configuration, PKCE/state/nonce validation, issuer/audience/time/email/domain checks and explicit account-linking decisions.
 - Enterprise OIDC fixtures: 5/5 passed.
+- COMP-44 data governance is locally implemented through a shared policy contract: private scanning and external processing gates, bounded redaction, same-tenant export authorization, repository disconnect planning and retention/legal-hold evaluation. No deletion or external processing executes.
+- Data governance fixtures: 5/5 passed; workspace role matrix now includes the auditor export capability.
 
 No push, deployment, production access, live GitHub write, billing activation, external notification or customer-source transmission occurred.
 
 ## Next
 
-Continue with COMP-44 data-governance and privacy controls. Keep live SSO and SAML disabled until provider-specific security acceptance.
+Continue with COMP-45 private-runner registration and job-lease contracts. Keep live SSO/SAML, source export and external processing disabled until approval.
