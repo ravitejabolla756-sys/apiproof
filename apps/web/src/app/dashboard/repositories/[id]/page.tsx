@@ -17,6 +17,21 @@ import {
   FileCode,
 } from "lucide-react";
 
+type RepositoryOwner = { userId: string; name: string; email: string; source: "manual" | "codeowners"; updatedAt: string };
+type OwnerState = "loading" | "ready" | "unavailable";
+
+function parseRepositoryOwners(payload: unknown): RepositoryOwner[] | null {
+  if (!payload || typeof payload !== "object" || !Array.isArray((payload as { owners?: unknown }).owners)) return null;
+  const owners: RepositoryOwner[] = [];
+  for (const value of (payload as { owners: unknown[] }).owners) {
+    if (!value || typeof value !== "object") return null;
+    const item = value as Partial<RepositoryOwner>;
+    if (typeof item.userId !== "string" || typeof item.name !== "string" || typeof item.email !== "string" || (item.source !== "manual" && item.source !== "codeowners") || typeof item.updatedAt !== "string") return null;
+    owners.push({ userId: item.userId, name: item.name, email: item.email, source: item.source, updatedAt: item.updatedAt });
+  }
+  return owners;
+}
+
 export default function RepositoryDetailPage({
   params,
 }: {
@@ -26,6 +41,8 @@ export default function RepositoryDetailPage({
   const [repo, setRepo] = useState<RepositoryDetail | null>(null);
   const [scans, setScans] = useState<ScanRecord[]>([]);
   const [findings, setFindings] = useState<FindingRecord[]>([]);
+  const [owners, setOwners] = useState<RepositoryOwner[]>([]);
+  const [ownerState, setOwnerState] = useState<OwnerState>("loading");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
@@ -50,6 +67,18 @@ export default function RepositoryDetailPage({
       setRepo(parsed.repository);
       setScans(parsed.scans);
       setFindings(parsed.findings);
+      setOwnerState("loading");
+      try {
+        const ownerResponse = await fetch(`/api/workspace/repositories/${parsed.repository.id}/owners`, { cache: "no-store" });
+        const ownerPayload: unknown = await ownerResponse.json();
+        const parsedOwners = parseRepositoryOwners(ownerPayload);
+        if (!ownerResponse.ok || !parsedOwners) throw new Error("Repository ownership is unavailable.");
+        setOwners(parsedOwners);
+        setOwnerState("ready");
+      } catch {
+        setOwners([]);
+        setOwnerState("unavailable");
+      }
     } catch (loadErrorValue) {
       setLoadError(loadErrorValue instanceof Error ? loadErrorValue.message : "Repository details are temporarily unavailable.");
     } finally {
@@ -273,6 +302,15 @@ export default function RepositoryDetailPage({
           </div>
         )}
       </div>
+
+      {/* REPOSITORY OWNERSHIP */}
+      <section aria-labelledby="repository-owners-heading" className="rounded-[28px] bg-white border border-[#E8E8E5] p-6 space-y-4 shadow-xs">
+        <div>
+          <h2 id="repository-owners-heading" className="text-base font-semibold text-[#111111]">Repository ownership</h2>
+          <p className="mt-1 text-xs text-[#686868]">Workspace-scoped ownership evidence used for review routing. This view is read-only.</p>
+        </div>
+        {ownerState === "loading" ? <p role="status" className="text-xs text-[#686868]">Loading ownership evidence…</p> : ownerState === "unavailable" ? <p role="status" className="rounded-xl border border-dashed border-[#D8D8D4] bg-[#FAFAF8] p-3 text-xs text-[#686868]">Ownership evidence is unavailable until the authorized ownership store is ready.</p> : owners.length === 0 ? <p role="status" className="text-xs text-[#686868]">No owners are assigned to this repository.</p> : <ul aria-label="Repository owners" className="divide-y divide-[#E8E8E5]">{owners.map((owner) => <li key={owner.userId} className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0"><p className="truncate text-sm font-medium text-[#111111]">{owner.name}</p><p className="truncate text-xs text-[#686868]">{owner.email}</p></div><span className="shrink-0 rounded-full border border-[#D8D8D4] px-2.5 py-1 text-[11px] capitalize text-[#686868]">{owner.source}</span></li>)}</ul>}
+      </section>
 
       {/* REPOSITORY FINDINGS */}
       <div className="space-y-4">
