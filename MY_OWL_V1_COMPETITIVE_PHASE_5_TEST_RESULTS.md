@@ -21,5 +21,6 @@ PostgreSQL and Docker runtime results require independently verified disposable 
 | Campaign and finding-workflow contract tests | PASS — 1 file, 3 tests |
 | Organization risk route typecheck/lint | PASS |
 | Organization risk route coverage semantics | PASS — typechecked; runtime fixture coverage still pending |
+| Organization analytics period/CSV contract | PASS — 1 file, 2 tests |
 
 The two Vitest runs total 54 passing tests. External PostgreSQL, browser and live-provider checks were not claimed as local passes.
