@@ -6,6 +6,7 @@ import { ArrowLeft, Bell, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { inAppNotificationAvailability, parseInAppNotificationCode, parseInAppNotificationError, parseInAppNotificationFeed, parseInAppNotificationMessage, type InAppNotification } from '@/lib/in-app-notification-contract';
 import { parseRepositoryListResponse, type RepositoryListRecord } from '@/lib/repository-contract';
+import { NotificationPolicyPanel } from './notification-policy-panel';
 
 type FeedState = 'loading' | 'ready' | 'unavailable' | 'error';
 type Preview = { id: string; repositoryId: string; eventType: string; subjectId: string; createdAt: string; decisions: Array<{ channel: string; enabled: boolean; delivery: string }> };
@@ -92,7 +93,7 @@ export default function NotificationsPage() {
   useEffect(() => { void loadFeed(); }, [loadFeed]);
   useEffect(() => { if (state === 'error') errorRef.current?.focus(); }, [state]);
 
-  return <div className="w-full max-w-4xl min-w-0 space-y-6 outline-none">
+  return <div className="w-full max-w-4xl min-w-0 space-y-6 outline-none"><NotificationPolicyPanel repositories={repositories} />
     <div className="min-w-0 border-b border-[#E8E8E5] pb-6">
       <Link href="/dashboard" className="mb-3 inline-flex min-h-11 items-center gap-2 text-xs font-medium text-[#686868] hover:text-[#111111]"><ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" /> Dashboard</Link>
       <h1 className="flex min-w-0 flex-wrap items-center gap-2 break-words text-3xl font-medium tracking-tight text-[#111111]"><Bell className="h-6 w-6 shrink-0 text-purple-700" aria-hidden="true" /> Notifications</h1>
