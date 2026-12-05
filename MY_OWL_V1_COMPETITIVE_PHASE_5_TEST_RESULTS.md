@@ -46,6 +46,9 @@ PostgreSQL and Docker runtime results require independently verified disposable 
 | Ownership assignment dashboard typecheck/lint | PASS |
 | Web production build after ownership assignment | PASS — 98 static pages generated; dynamic repository detail route compiled; existing Next ESLint advisory only |
 | Expanded Phase 5 regression after ownership assignment | PASS — 6 files, 21 tests |
+| Campaign lifecycle dashboard typecheck/lint | PASS |
+| Web production build after campaign lifecycle controls | PASS — 98 static pages generated; dynamic campaign detail route compiled; existing Next ESLint advisory only |
+| Expanded Phase 5 regression after campaign lifecycle controls | PASS — 6 files, 21 tests |
 
 The two Vitest runs total 54 passing tests. External PostgreSQL, browser and live-provider checks were not claimed as local passes.
 
