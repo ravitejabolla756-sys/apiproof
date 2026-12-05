@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CampaignError, parseCampaignCreation, parseCampaignTransition } from '../apps/web/src/lib/server/campaigns/contract.js';
+import { parseFindingWorkflowChange } from '../apps/web/src/lib/server/finding-workflow/validation.js';
 
 describe('Phase 5 campaign contract', () => {
   it('normalizes repository selections deterministically and requires exact SHAs', () => {
@@ -21,5 +22,14 @@ describe('Phase 5 campaign contract', () => {
     expect(parseCampaignTransition({ action: 'assign_owner', expectedVersion: 2, ownerUserId: 'user_a' })).toEqual({
       action: 'assign_owner', expectedVersion: 2, ownerUserId: 'user_a',
     });
+  });
+
+  it('requires optimistic workflow versions and bounded suppression reasons', () => {
+    const expectedVersion = 'a'.repeat(64);
+    expect(parseFindingWorkflowChange({ action: 'suppress', expectedVersion, reason: 'Accepted risk after review', kind: 'risk_accepted', expiresAt: null })).toMatchObject({
+      action: 'suppress', kind: 'risk_accepted', expectedVersion,
+    });
+    expect(() => parseFindingWorkflowChange({ action: 'suppress', expectedVersion, reason: 'short', kind: 'snoozed', expiresAt: null })).toThrow();
+    expect(() => parseFindingWorkflowChange({ action: 'comment', expectedVersion, reason: 'valid comment', unexpected: true })).toThrow();
   });
 });
