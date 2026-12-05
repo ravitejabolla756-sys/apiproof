@@ -4,6 +4,8 @@ import { use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { StatusPill } from "@/components/ui/status-pill";
 import { getPullRequestStateLabel } from "@/lib/compatibility-map-labels";
+import { parseMemberCollection, type MemberProjection } from "@/lib/organization-collection-contract";
+import { parseWorkspaceSettings } from "@/lib/organization-settings-contract";
 import { isVerificationJobActive, startVerificationJobPolling } from "@/lib/verification-job-polling";
 import { Button } from "@/components/ui/button";
 import {
@@ -29,15 +31,15 @@ import {
 } from "lucide-react";
 
 type WorkflowHistoryEvent = { id: string; revision: number; action: string; reason: string; createdAt: string };
-type WorkflowView = { lifecycleState: string; assignment: { userId: string | null; status: string }; suppression: { kind: string | null; status: string; effective: boolean } | null; history: WorkflowHistoryEvent[] };
+type WorkflowView = { version: string; lifecycleState: string; assignment: { userId: string | null; status: string }; suppression: { kind: string | null; status: string; effective: boolean } | null; history: WorkflowHistoryEvent[] };
 type WorkflowViewState = "loading" | "ready" | "unavailable";
 
 function parseWorkflowView(payload: unknown): WorkflowView | null {
   if (!payload || typeof payload !== "object") return null;
   const value = payload as { state?: unknown; history?: unknown };
   if (!value.state || typeof value.state !== "object" || !Array.isArray(value.history)) return null;
-  const state = value.state as { lifecycleState?: unknown; assignment?: unknown; suppression?: unknown };
-  if (typeof state.lifecycleState !== "string" || !state.assignment || typeof state.assignment !== "object") return null;
+  const state = value.state as { version?: unknown; lifecycleState?: unknown; assignment?: unknown; suppression?: unknown };
+  if (typeof state.version !== "string" || !/^[a-f0-9]{64}$/.test(state.version) || typeof state.lifecycleState !== "string" || !state.assignment || typeof state.assignment !== "object") return null;
   const assignment = state.assignment as { userId?: unknown; status?: unknown };
   if ((assignment.userId !== null && typeof assignment.userId !== "string") || typeof assignment.status !== "string") return null;
   let suppression: WorkflowView["suppression"] = null;
@@ -54,7 +56,7 @@ function parseWorkflowView(payload: unknown): WorkflowView | null {
     if (typeof item.id !== "string" || typeof item.revision !== "number" || typeof item.action !== "string" || typeof item.reason !== "string" || typeof item.createdAt !== "string") return null;
     history.push({ id: item.id, revision: item.revision, action: item.action, reason: item.reason, createdAt: item.createdAt });
   }
-  return { lifecycleState: state.lifecycleState, assignment: { userId: assignment.userId, status: assignment.status }, suppression, history };
+  return { version: state.version, lifecycleState: state.lifecycleState, assignment: { userId: assignment.userId, status: assignment.status }, suppression, history };
 }
 
 export default function FindingDetailPage({
@@ -67,6 +69,14 @@ export default function FindingDetailPage({
   const [migration, setMigration] = useState<MigrationDetail | null>(null);
   const [workflow, setWorkflow] = useState<WorkflowView | null>(null);
   const [workflowState, setWorkflowState] = useState<WorkflowViewState>("loading");
+  const [workflowMembers, setWorkflowMembers] = useState<MemberProjection[]>([]);
+  const [canEditWorkflow, setCanEditWorkflow] = useState(false);
+  const [workflowAction, setWorkflowAction] = useState<string | null>(null);
+  const [workflowReason, setWorkflowReason] = useState("");
+  const [workflowAssignee, setWorkflowAssignee] = useState("");
+  const [workflowTransition, setWorkflowTransition] = useState<'acknowledged' | 'remediating' | 'reopened'>('acknowledged');
+  const [workflowSuppression, setWorkflowSuppression] = useState<'false_positive' | 'risk_accepted' | 'snoozed'>('false_positive');
+  const [workflowExpiry, setWorkflowExpiry] = useState("");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState<'plan' | 'propose' | null>(null);
@@ -98,6 +108,19 @@ export default function FindingDetailPage({
       } catch {
         setWorkflow(null);
         setWorkflowState("unavailable");
+      }
+      try {
+        const [settingsResponse, membersResponse] = await Promise.all([
+          fetch('/api/workspace/settings', { cache: 'no-store' }),
+          fetch('/api/workspace/members', { cache: 'no-store' }),
+        ]);
+        const settings = parseWorkspaceSettings(await settingsResponse.json());
+        const parsedMembers = parseMemberCollection(await membersResponse.json());
+        setCanEditWorkflow(settings?.role === 'owner' || settings?.role === 'admin');
+        setWorkflowMembers(parsedMembers ?? []);
+      } catch {
+        setCanEditWorkflow(false);
+        setWorkflowMembers([]);
       }
     } catch (loadErrorValue) {
       setLoadError(loadErrorValue instanceof Error ? loadErrorValue.message : "Finding details are temporarily unavailable.");
@@ -195,6 +218,26 @@ export default function FindingDetailPage({
     } finally {
       setActionLoading(null);
     }
+  }
+
+  async function updateWorkflow(change: Record<string, unknown>, label: string) {
+    if (!workflow || !canEditWorkflow || !workflowReason.trim()) return;
+    setWorkflowAction(label);
+    setMessage(null);
+    try {
+      const response = await fetch(`/api/findings/${id}/workflow`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...change, expectedVersion: workflow.version, reason: workflowReason }),
+      });
+      const payload: unknown = await response.json();
+      if (!response.ok || !payload || typeof payload !== 'object') throw new Error('Finding workflow update failed.');
+      setWorkflowReason('');
+      setMessage({ text: `Finding workflow ${label} recorded.` });
+      await loadFinding();
+    } catch (error) {
+      setMessage({ text: error instanceof Error ? error.message : 'Finding workflow update failed.', error: true });
+    } finally { setWorkflowAction(null); }
   }
 
   if (loading) {
@@ -587,6 +630,16 @@ export default function FindingDetailPage({
             </div>
             {workflowState === "loading" ? <p role="status" className="text-xs text-[#686868]">Loading workflow evidence…</p> : workflowState === "unavailable" ? <p role="status" className="rounded-xl border border-dashed border-[#D8D8D4] bg-[#FAFAF8] p-3 text-xs text-[#686868]">Workflow evidence is unavailable until its authorized store is ready.</p> : workflow ? <><div className="grid gap-2 text-[11px] sm:grid-cols-3"><div className="rounded-xl border border-[#E8E8E5] bg-[#F6F6F4] p-3"><span className="block uppercase text-[#686868]">Lifecycle</span><span className="mt-1 block font-medium text-[#111111]">{workflow.lifecycleState}</span></div><div className="rounded-xl border border-[#E8E8E5] bg-[#F6F6F4] p-3"><span className="block uppercase text-[#686868]">Assignment</span><span className="mt-1 block font-medium text-[#111111]">{workflow.assignment.status}</span></div><div className="rounded-xl border border-[#E8E8E5] bg-[#F6F6F4] p-3"><span className="block uppercase text-[#686868]">Suppression</span><span className="mt-1 block font-medium text-[#111111]">{workflow.suppression?.effective ? workflow.suppression.kind ?? "active" : "none"}</span></div></div>{workflow.history.length === 0 ? <p className="text-xs text-[#686868]">No workflow events recorded.</p> : <ol aria-label="Finding workflow history" className="space-y-3">{workflow.history.map((event) => <li key={event.id} className="rounded-xl border border-[#E8E8E5] p-3"><div className="flex flex-wrap items-center justify-between gap-2"><span className="font-medium capitalize text-[#111111]">{event.action.replaceAll("_", " ")} · revision {event.revision}</span><time dateTime={event.createdAt} className="text-[11px] text-[#686868]">{new Date(event.createdAt).toLocaleString()}</time></div><p className="mt-1 break-words text-[11px] text-[#686868]">{event.reason}</p></li>)}</ol>}</> : null}
           </section>
+
+          {workflow && canEditWorkflow && <section aria-labelledby="finding-workflow-controls-heading" className="rounded-[24px] border border-purple-200 bg-purple-50/40 p-6 space-y-4 shadow-xs">
+            <div><h3 id="finding-workflow-controls-heading" className="text-base font-semibold text-[#111111]">Update workflow</h3><p className="mt-1 text-xs text-[#686868]">Owner/admin review capability is required. Every change is evidence-bound and uses the current optimistic version.</p></div>
+            <label className="block text-xs text-[#686868]">Reason<textarea value={workflowReason} onChange={(event) => setWorkflowReason(event.target.value)} rows={3} maxLength={1000} placeholder="Explain the review decision…" className="mt-1 w-full rounded-lg border border-[#D8D8D4] bg-white p-3 text-base text-[#111111]" /></label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-2 rounded-xl border border-[#E8E8E5] bg-white p-3"><label className="block text-xs text-[#686868]">Assignee<select value={workflowAssignee} onChange={(event) => setWorkflowAssignee(event.target.value)} className="mt-1 min-h-11 w-full rounded-lg border border-[#D8D8D4] px-3 text-base text-[#111111]"><option value="">Unassigned</option>{workflowMembers.map((member) => <option key={member.userId} value={member.userId}>{member.name} · {member.email}</option>)}</select></label><Button type="button" size="sm" onClick={() => void updateWorkflow({ action: 'assign', assigneeUserId: workflowAssignee || null }, 'assignment')} disabled={workflowAction !== null || !workflowReason.trim()}>{workflowAction === 'assignment' ? 'Saving…' : 'Assign'}</Button></div>
+              <div className="space-y-2 rounded-xl border border-[#E8E8E5] bg-white p-3"><label className="block text-xs text-[#686868]">Lifecycle<select value={workflowTransition} onChange={(event) => setWorkflowTransition(event.target.value as typeof workflowTransition)} className="mt-1 min-h-11 w-full rounded-lg border border-[#D8D8D4] px-3 text-base text-[#111111]"><option value="acknowledged">Acknowledged</option><option value="remediating">Remediating</option><option value="reopened">Reopened</option></select></label><Button type="button" size="sm" onClick={() => void updateWorkflow({ action: 'transition', toState: workflowTransition }, 'transition')} disabled={workflowAction !== null || !workflowReason.trim()}>{workflowAction === 'transition' ? 'Saving…' : 'Record transition'}</Button></div>
+              <div className="space-y-2 rounded-xl border border-[#E8E8E5] bg-white p-3 sm:col-span-2"><label className="block text-xs text-[#686868]">Suppression<select value={workflowSuppression} onChange={(event) => setWorkflowSuppression(event.target.value as typeof workflowSuppression)} className="mt-1 min-h-11 w-full rounded-lg border border-[#D8D8D4] px-3 text-base text-[#111111]"><option value="false_positive">False positive</option><option value="risk_accepted">Risk accepted</option><option value="snoozed">Snoozed</option></select></label>{workflowSuppression === 'snoozed' && <label className="block text-xs text-[#686868]">Expires<input type="datetime-local" value={workflowExpiry} onChange={(event) => setWorkflowExpiry(event.target.value)} className="mt-1 min-h-11 w-full rounded-lg border border-[#D8D8D4] px-3 text-base text-[#111111]" /></label>}<div className="flex flex-wrap gap-2"><Button type="button" size="sm" onClick={() => void updateWorkflow({ action: 'suppress', kind: workflowSuppression, expiresAt: workflowSuppression === 'snoozed' && workflowExpiry ? new Date(workflowExpiry).toISOString() : null }, 'suppression')} disabled={workflowAction !== null || !workflowReason.trim() || (workflowSuppression === 'snoozed' && !workflowExpiry)}>{workflowAction === 'suppression' ? 'Saving…' : 'Apply suppression'}</Button>{workflow.suppression?.effective && <Button type="button" size="sm" variant="outline" onClick={() => void updateWorkflow({ action: 'clear_suppression' }, 'suppression clear')} disabled={workflowAction !== null || !workflowReason.trim()}>{workflowAction === 'suppression clear' ? 'Saving…' : 'Clear suppression'}</Button>}</div></div>
+            </div>
+          </section>}
 
           {finding.capability?.remediation && (
             <div className="rounded-[24px] border border-amber-200 bg-amber-50/70 p-6 space-y-4 shadow-xs">
