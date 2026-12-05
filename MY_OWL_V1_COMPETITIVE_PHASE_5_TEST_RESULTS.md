@@ -39,6 +39,7 @@ PostgreSQL and Docker runtime results require independently verified disposable 
 | Web production build after repository ownership dashboard | PASS — 98 static pages generated; dynamic repository detail route compiled; existing Next ESLint advisory only |
 | Finding workflow dashboard typecheck/lint | PASS |
 | Web production build after finding workflow dashboard | PASS — 98 static pages generated; dynamic finding detail route compiled; existing Next ESLint advisory only |
+| Expanded Phase 5 regression after finding workflow dashboard | PASS — 6 files, 21 tests |
 
 The two Vitest runs total 54 passing tests. External PostgreSQL, browser and live-provider checks were not claimed as local passes.
 
