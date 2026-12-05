@@ -6,15 +6,15 @@ Phase 5 brings provider compatibility evidence into shared workspace workflows. 
 
 | Task | Baseline | Existing foundation or gap |
 | --- | --- | --- |
-| COMP-33 Campaigns | NOT_IMPLEMENTED | Existing repository findings, migration plans, verification jobs and resolution evidence are the inputs. There is no campaign lifecycle. |
-| COMP-34 Notifications | PARTIAL | Account preferences, an in-app feed, email delivery state and Slack delivery/retry exist. Organization event coverage, digest and preference scope need work. |
-| COMP-35 Finding workflow | PARTIAL | Findings, lifecycle events, risk and expiring suppressions exist. Assignment and a coordinated workflow are missing. |
-| COMP-36 Organization risk | PARTIAL | Workspace dashboard and compatibility map exist. Organization metrics need evidence and freshness handling. |
-| COMP-37 Ownership | NOT_IMPLEMENTED | Workspace membership and repository authorization exist. Repository ownership metadata and authorized assignment are separate concerns. |
-| COMP-38 Analytics | PARTIAL | Finding events, post-merge resolution verification and exports exist. Organization aggregates need measured durations, date filters and provenance. |
-| COMP-39 Metering and entitlements | PARTIAL | Provider-neutral billing, Dodo webhook verification, free-beta gates, subscriptions, invoices and usage exist. Metering coverage and idempotency need verification. |
-| COMP-40 Security center | PARTIAL | Workspace audit events, retention, paging and key redaction exist. Search, broader event coverage and a security overview need work. |
-| COMP-41 Integration | NOT_IMPLEMENTED | The developer interfaces share the Phase 4 compatibility engine. The organization workflow and its acceptance evidence are missing. |
+| COMP-33 Campaigns | LOCAL_IMPLEMENTED / EXTERNAL_ACCEPTANCE_OPEN | Tenant-authorized campaign creation, exact-SHA evidence, bounded repositories/findings, idempotent lifecycle transitions and review surfaces are implemented locally. Worker execution, PostgreSQL schema/RLS and reviewable PR generation remain gated. |
+| COMP-34 Notifications | LOCAL_IMPLEMENTED / EXTERNAL_ACCEPTANCE_OPEN | Organization preview records, scoped policies, history and bounded digest previews are implemented. Delivery remains explicitly disabled; live email/Slack acceptance is not claimed. |
+| COMP-35 Finding workflow | LOCAL_IMPLEMENTED / EXTERNAL_ACCEPTANCE_OPEN | Assignment, lifecycle, suppression, audit-bound writes and bounded all-or-nothing bulk workflow are implemented locally. PostgreSQL/RLS and runtime acceptance remain open. |
+| COMP-36 Organization risk | LOCAL_IMPLEMENTED / EXTERNAL_ACCEPTANCE_OPEN | Completed-scan evidence, freshness/completeness state, validated filters, bounded finding drill-down and dashboard review are implemented. Authenticated browser and staging acceptance remain open. |
+| COMP-37 Ownership | LOCAL_IMPLEMENTED / EXTERNAL_ACCEPTANCE_OPEN | Tenant-scoped ownership evidence, CODEOWNERS provenance and owner/admin assignment are implemented locally. PostgreSQL/RLS and external CODEOWNERS identity acceptance remain open. |
+| COMP-38 Analytics | LOCAL_IMPLEMENTED / EXTERNAL_ACCEPTANCE_OPEN | Measured date-bounded aggregates, CSV export, scan duration, provider/repository trends and optional suppression evidence are implemented. Resolution duration remains unavailable without a trustworthy persisted timestamp. |
+| COMP-39 Metering and entitlements | LOCAL_IMPLEMENTED / EXTERNAL_ACCEPTANCE_OPEN | Provider-neutral usage events, idempotent migration/verification metering, usage dashboard and existing billing gates are integrated. Paid-provider and hosted entitlement acceptance remain disabled. |
+| COMP-40 Security center | LOCAL_IMPLEMENTED / EXTERNAL_ACCEPTANCE_OPEN | Redacted tenant audit evidence, bounded paging, action/target summaries, exact filters and bounded action/type search are implemented. Browser and hosted PostgreSQL acceptance remain open. |
+| COMP-41 Integration | LOCAL_PARTIAL / EXTERNAL_ACCEPTANCE_OPEN | Main dashboard navigation and linked organization journeys integrate the shared compatibility, finding, campaign, analytics, security, usage and notification surfaces. Complete authenticated browser journey, worker execution and live-provider evidence remain missing. |
 
 External acceptance is BLOCKED_EXTERNAL for the approved PostgreSQL baseline, trusted per-job worker context, sandbox runtime, live GitHub/OAuth, staging and production approval.
 
