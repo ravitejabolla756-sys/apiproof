@@ -106,6 +106,10 @@ export async function createCampaign(input: CampaignCreation, actor: CampaignAct
       return existing.campaign_id;
     }
     const change = await loadCampaignChange(actor.workspaceId, input.providerId, input.changeId);
+    if (input.ownerUserId) {
+      const owner = await tx.queryOne<{ id: string }>('SELECT id FROM workspace_members WHERE workspace_id = ? AND user_id = ?', [actor.workspaceId, input.ownerUserId]);
+      if (!owner) throw new CampaignError(400, 'CAMPAIGN_OWNER_UNAVAILABLE', 'The selected campaign owner is not a workspace member.');
+    }
     const evidence = [] as Array<{ selection: CampaignRepositorySelection; baseline: Awaited<ReturnType<typeof readBaselineEvidence>>; fullName: string }>;
     for (const selection of input.repositories) {
       const repository = await tx.queryOne<{ full_name: string | null }>(

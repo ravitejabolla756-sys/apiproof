@@ -13,4 +13,5 @@
 - Security-center GET is locally integrated with redacted audit evidence, filter bounds and tenant authorization; dedicated runtime coverage and dashboard acceptance remain open.
 - Campaign lifecycle PATCH is locally integrated with versioned/idempotent transitions; external worker execution, GitHub writes, Draft PR creation and PostgreSQL verification remain gated.
 - Analytics and security-center dashboard pages are locally reachable from the sidebar; browser rendering and authenticated runtime acceptance remain open.
+- Complete named Phase 5 tests pass 15/15; owner authorization is enforced in campaign creation.
 - Production remains NO-GO. The approved migration baseline for IDs 024–027, trusted PostgreSQL per-job worker context, disposable PostgreSQL and Docker acceptance, recipe completeness in production, live GitHub/OAuth, staging and production approval remain open.
