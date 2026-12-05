@@ -52,6 +52,9 @@ PostgreSQL and Docker runtime results require independently verified disposable 
 | Analytics period-filter dashboard typecheck/lint | PASS |
 | Web production build after analytics period filters | PASS — 98 static pages generated; existing Next ESLint advisory only |
 | Expanded Phase 5 regression after analytics period filters | PASS — 6 files, 21 tests |
+| Notification preview form web typecheck/lint | PASS |
+| Web production build after notification preview form | PASS — 98 static pages generated; existing Next ESLint advisory only |
+| Expanded Phase 5 regression after notification preview form | PASS — 6 files, 21 tests |
 
 The two Vitest runs total 54 passing tests. External PostgreSQL, browser and live-provider checks were not claimed as local passes.
 
