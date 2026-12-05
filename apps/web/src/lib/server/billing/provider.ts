@@ -24,6 +24,7 @@ export type BillingSubscriptionStatus = 'active' | 'past_due' | 'canceled' | 'tr
 export interface BillingSubscriptionSnapshot {
   status: BillingSubscriptionStatus;
   planId: string;
+  currentPeriodStart?: string;
   currentPeriodEnd: string;
 }
 
@@ -48,7 +49,7 @@ export function reconcileBillingEvent(
   current?: BillingSubscriptionSnapshot,
 ): BillingLifecycleDecision {
   if (!validBillingDate(event.periodStart) || !validBillingDate(event.periodEnd)
-    || (current !== undefined && !validBillingDate(current.currentPeriodEnd))) {
+    || !validBillingDate(current?.currentPeriodStart) || !validBillingDate(current?.currentPeriodEnd)) {
     return { action: 'ignore', reason: 'INVALID_BILLING_PERIOD' };
   }
   if (event.periodStart && event.periodEnd && Date.parse(event.periodStart) > Date.parse(event.periodEnd)) {
@@ -76,10 +77,22 @@ export function reconcileBillingEvent(
     return { action: 'ignore', reason: 'UNSUPPORTED_BILLING_EVENT' };
   }
 
-  if (current && event.periodEnd && Date.parse(event.periodEnd) < Date.parse(current.currentPeriodEnd) && event.eventType !== 'customer.subscription.deleted') {
+  if (current && event.periodEnd && Date.parse(event.periodEnd) < Date.parse(current.currentPeriodEnd)) {
     return { action: 'ignore', reason: 'OUT_OF_ORDER_PERIOD' };
   }
-  return { action: 'apply', status, ...(planId ? { planId } : {}), ...(event.subscriptionId ? { subscriptionId: event.subscriptionId } : {}), ...(event.periodStart ? { periodStart: event.periodStart } : {}), ...(event.periodEnd ? { periodEnd: event.periodEnd } : {}) };
+  const periodStart = event.periodStart ?? current?.currentPeriodStart;
+  const periodEnd = event.periodEnd ?? current?.currentPeriodEnd;
+  if (periodStart && periodEnd && Date.parse(periodStart) >= Date.parse(periodEnd)) {
+    return { action: 'ignore', reason: 'INVALID_BILLING_PERIOD' };
+  }
+  return {
+    action: 'apply',
+    status,
+    ...(planId ? { planId } : {}),
+    ...(event.subscriptionId ? { subscriptionId: event.subscriptionId } : {}),
+    ...(event.periodStart ? { periodStart: new Date(event.periodStart).toISOString() } : {}),
+    ...(event.periodEnd ? { periodEnd: new Date(event.periodEnd).toISOString() } : {}),
+  };
 }
 
 export interface BillingProvider {

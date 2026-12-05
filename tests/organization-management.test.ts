@@ -100,6 +100,39 @@ describe('workspace administration', () => {
     expect(page.events.find((item) => item.id === 'audit-malformed')?.metadata).toEqual({});
   });
 
+  it('filters audit history by exact action, target and UTC range with scoped pagination', async () => {
+    const owner = await createUserWithSession('audit-filters@example.test', 'OwnerPassword123!', 'Audit Filters');
+    const workspace = await getDefaultWorkspaceForUser(owner.user.id);
+    const db = getDatabase();
+    const events = [
+      ['first', 'campaign.created', 'campaign', '2026-12-04T12:00:00.000Z'],
+      ['second', 'campaign.created', 'campaign', '2026-12-03T12:00:00.000Z'],
+      ['old', 'campaign.created', 'campaign', '2026-12-01T12:00:00.000Z'],
+      ['different', 'campaign.canceled', 'campaign', '2026-12-04T12:00:00.000Z'],
+    ];
+    for (const [id, action, targetType, timestamp] of events) {
+      await db.execute(
+        'INSERT INTO workspace_audit_events (id, workspace_id, action, target_type, created_at) VALUES (?, ?, ?, ?, ?)',
+        [id, workspace.id, action, targetType, timestamp],
+      );
+    }
+    const filters = { action: 'campaign.created', targetType: 'campaign', from: '2026-12-02', before: '2026-12-05' };
+    const first = await listWorkspaceAuditPage(owner.user.id, workspace.id, undefined, 1, { filters });
+    expect(first.events.map((event) => event.id)).toEqual(['first']);
+    expect(first.nextCursor).toEqual(expect.any(String));
+    const second = await listWorkspaceAuditPage(owner.user.id, workspace.id, first.nextCursor!, 1, { filters });
+    expect(second.events.map((event) => event.id)).toEqual(['second']);
+    expect(second.nextCursor).toBeNull();
+    await expect(listWorkspaceAuditPage(owner.user.id, workspace.id, first.nextCursor!, 1, {
+      filters: { ...filters, action: 'campaign.canceled' },
+    })).rejects.toMatchObject({ code: 'INVALID_AUDIT_CURSOR' });
+    const response = await auditRoute(new Request('https://apiproof.test/api/workspace/audit?from=2026-02-31', {
+      headers: { cookie: `apiproof_session=${owner.session.id}` },
+    }));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: 'INVALID_AUDIT_FILTER' });
+  });
+
   it('marks audit responses private and non-cacheable at the HTTP boundary', async () => {
     const owner = await createUserWithSession('audit-cache@example.test', 'OwnerPassword123!', 'Audit Cache');
     const response = await auditRoute(new Request('https://apiproof.test/api/workspace/audit', {

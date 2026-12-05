@@ -1,0 +1,19 @@
+# MY OWL V1 Competitive Phase 5 Test Results
+
+Record focused and integrated runs against the Phase 5 checkpoint here. Phase 4 results remain in that phase's handoff.
+
+PostgreSQL and Docker runtime results require independently verified disposable resources. Browser verification uses synthetic local data.
+
+## 2026-12-05 local evidence
+
+| Check | Result |
+| --- | --- |
+| Organization/audit, billing and PostgreSQL safety Vitest | PASS — 4 files, 51 tests |
+| Phase 5 foundations Vitest | PASS — 1 file, 3 tests |
+| `pnpm typecheck` | PASS — all workspace packages and test tsconfig |
+| Phase 5 ESLint scope | PASS |
+| `pnpm --filter @apiproof/web build` | PASS — Next production build, 88 static pages |
+| PostgreSQL 17.2 tenant/RLS/worker integration | NOT RUN — no approved disposable target |
+| Browser/security/end-to-end customer journey | NOT RUN — external staging and credentials are not authorized |
+
+The two Vitest runs total 54 passing tests. External PostgreSQL, browser and live-provider checks were not claimed as local passes.

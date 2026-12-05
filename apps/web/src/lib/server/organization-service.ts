@@ -57,6 +57,7 @@ export class OrganizationServiceError extends Error {
       | 'LAST_OWNER_REQUIRED'
       | 'ALREADY_A_MEMBER'
       | 'INVALID_AUDIT_CURSOR'
+      | 'INVALID_AUDIT_FILTER'
       | 'ORGANIZATION_SCHEMA_UNAVAILABLE',
   ) {
     super(message);
@@ -99,16 +100,16 @@ function parseAuditMetadata(raw: string): Record<string, unknown> {
   }
 }
 
-function encodeAuditCursor(createdAt: string, id: string): string {
-  return Buffer.from(JSON.stringify({ createdAt, id }), 'utf8').toString('base64url');
+function encodeAuditCursor(createdAt: string, id: string, scope: string): string {
+  return Buffer.from(JSON.stringify({ createdAt, id, scope }), 'utf8').toString('base64url');
 }
 
-function decodeAuditCursor(cursor: string): { createdAt: string; id: string } {
+function decodeAuditCursor(cursor: string, scope: string): { createdAt: string; id: string } {
   if (cursor.length > 512) throw new OrganizationServiceError('Invalid audit cursor.', 'INVALID_AUDIT_CURSOR');
   try {
-    const parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as { createdAt?: unknown; id?: unknown };
+    const parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as { createdAt?: unknown; id?: unknown; scope?: unknown };
     if (typeof parsed.createdAt !== 'string' || !Number.isFinite(Date.parse(parsed.createdAt))
-      || typeof parsed.id !== 'string' || parsed.id.length < 1 || parsed.id.length > 255) {
+      || typeof parsed.id !== 'string' || parsed.id.length < 1 || parsed.id.length > 255 || parsed.scope !== scope) {
       throw new Error('invalid cursor');
     }
     return { createdAt: parsed.createdAt, id: parsed.id };
@@ -159,6 +160,8 @@ async function recordAudit(
     [id('wae'), workspaceId, actorUserId, action, targetType, targetId, JSON.stringify(sanitizeAuditMetadata(metadata)), new Date().toISOString()],
   );
 }
+
+export { recordAudit as recordWorkspaceAuditEvent };
 
 async function requireWorkspaceCapabilityInTransaction(tx: DatabaseAdapter, userId: string, workspaceId: string, capability: WorkspaceCapability): Promise<WorkspaceRole> {
   const row = await tx.queryOne<{ role: string }>('SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?', [workspaceId, userId]);
@@ -331,29 +334,77 @@ export async function listWorkspaceAuditEvents(userId: string, workspaceId: stri
   return (await listWorkspaceAuditPage(userId, workspaceId)).events;
 }
 
-export async function listWorkspaceAuditPage(userId: string, workspaceId: string, cursor?: string, limit = AUDIT_PAGE_SIZE): Promise<WorkspaceAuditPage> {
-  await requireWorkspaceMember(userId, workspaceId);
+export interface WorkspaceAuditFilters {
+  action?: string;
+  targetType?: string;
+  from?: string;
+  before?: string;
+}
+
+function auditFilterDate(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  if (!/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}\.\d{3}Z)?$/.test(value)) {
+    throw new OrganizationServiceError('Use UTC dates for the audit range.', 'INVALID_AUDIT_FILTER');
+  }
+  const utc = value.length === 10 ? `${value}T00:00:00.000Z` : value;
+  const date = new Date(utc);
+  if (!Number.isFinite(date.getTime()) || date.toISOString() !== utc) {
+    throw new OrganizationServiceError('Invalid audit range date.', 'INVALID_AUDIT_FILTER');
+  }
+  return utc;
+}
+
+export async function listWorkspaceAuditPage(
+  userId: string,
+  workspaceId: string,
+  cursor?: string,
+  limit = AUDIT_PAGE_SIZE,
+  options: { filters?: WorkspaceAuditFilters; sessionId?: string } = {},
+): Promise<WorkspaceAuditPage> {
   const pageSize = Number.isSafeInteger(limit) ? Math.min(Math.max(limit, 1), AUDIT_PAGE_SIZE) : AUDIT_PAGE_SIZE;
-  const decoded = cursor ? decodeAuditCursor(cursor) : undefined;
-  const conditions = decoded
-    ? `AND (a.created_at < ? OR (a.created_at = ? AND a.id < ?))`
-    : '';
-  const parameters = decoded
-    ? [workspaceId, decoded.createdAt, decoded.createdAt, decoded.id, pageSize + 1]
-    : [workspaceId, pageSize + 1];
+  const { action, targetType } = options.filters ?? {};
+  if ([action, targetType].some((value) => value !== undefined && !/^[a-z][a-z0-9._-]{0,79}$/.test(value))) {
+    throw new OrganizationServiceError('Invalid audit action or resource type.', 'INVALID_AUDIT_FILTER');
+  }
+  const from = auditFilterDate(options.filters?.from);
+  const before = auditFilterDate(options.filters?.before);
+  if (from && before && from >= before) {
+    throw new OrganizationServiceError('The range start must precede its end.', 'INVALID_AUDIT_FILTER');
+  }
+  const scope = crypto.createHash('sha256').update(JSON.stringify([workspaceId, action, targetType, from, before])).digest('base64url');
+  const decoded = cursor === undefined ? undefined : decodeAuditCursor(cursor, scope);
+  const clauses = ['a.workspace_id = ?'];
+  const parameters: string[] = [workspaceId];
+  for (const [clause, value] of [
+    ['a.action = ?', action], ['a.target_type = ?', targetType],
+    ['a.created_at >= ?', from], ['a.created_at < ?', before],
+  ] as const) {
+    if (value !== undefined) { clauses.push(clause); parameters.push(value); }
+  }
+  if (decoded) {
+    clauses.push('(a.created_at < ? OR (a.created_at = ? AND a.id < ?))');
+    parameters.push(decoded.createdAt, decoded.createdAt, decoded.id);
+  }
   let rows: Array<{ id: string; action: string; target_type: string; target_id: string | null; metadata_json: string; actor_email: string | null; created_at: string }>;
   try {
-    rows = await getDatabase().query<{ id: string; action: string; target_type: string; target_id: string | null; metadata_json: string; actor_email: string | null; created_at: string }>(
-      `SELECT a.id, a.action, a.target_type, a.target_id, a.metadata_json, u.email as actor_email, a.created_at
-       FROM workspace_audit_events a LEFT JOIN users u ON u.id = a.actor_user_id
-       WHERE a.workspace_id = ? ${conditions} ORDER BY a.created_at DESC, a.id DESC LIMIT ?`, parameters,
-    );
+    rows = await withPostgresTenantContext(getDatabase(), userId, workspaceId, async (tx) => {
+      await requireWorkspaceCapabilityInTransaction(tx, userId, workspaceId, 'audit:read');
+      return tx.query<typeof rows[number]>(
+        `SELECT a.id, a.action, a.target_type, a.target_id, a.metadata_json, u.email as actor_email, a.created_at
+         FROM workspace_audit_events a LEFT JOIN users u ON u.id = a.actor_user_id
+         WHERE ${clauses.join(' AND ')} ORDER BY a.created_at DESC, a.id DESC LIMIT ?`,
+        [...parameters, pageSize + 1],
+      );
+    }, options.sessionId);
   } catch (error) {
+    if (error instanceof Error && /^(TENANT_MEMBERSHIP_REQUIRED|TENANT_SESSION_REQUIRED)$/.test(error.message)) {
+      throw new Error('Workspace not found or access denied.', { cause: error });
+    }
     throwOrganizationSchemaUnavailable(error);
   }
   const hasMore = rows.length > pageSize;
   const pageRows = hasMore ? rows.slice(0, pageSize) : rows;
   const events = pageRows.map((row) => ({ id: row.id, action: row.action, targetType: row.target_type, targetId: row.target_id, metadata: parseAuditMetadata(row.metadata_json), actorEmail: row.actor_email, createdAt: row.created_at }));
   const last = pageRows.at(-1);
-  return { events, nextCursor: hasMore && last ? encodeAuditCursor(last.created_at, last.id) : null };
+  return { events, nextCursor: hasMore && last ? encodeAuditCursor(last.created_at, last.id, scope) : null };
 }

@@ -18,6 +18,13 @@ type Member = MemberProjection;
 type Invitation = InvitationProjection;
 type AuditEvent = AuditEventProjection;
 
+function auditUrl(filterQuery: string, cursor?: string): string {
+  const query = new URLSearchParams(filterQuery);
+  if (cursor) query.set('cursor', cursor);
+  const suffix = query.toString();
+  return suffix ? `/api/workspace/audit?${suffix}` : '/api/workspace/audit';
+}
+
 async function readJson(response: Response): Promise<unknown> {
   return response.json();
 }
@@ -28,6 +35,7 @@ export default function WorkspaceSettingsPage() {
   const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [audit, setAudit] = useState<AuditEvent[]>([]);
   const [auditCursor, setAuditCursor] = useState<string | null>(null);
+  const [activeAuditQuery, setActiveAuditQuery] = useState('');
   const [auditLoading, setAuditLoading] = useState(false);
   const [retryingAudit, setRetryingAudit] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
@@ -73,7 +81,7 @@ export default function WorkspaceSettingsPage() {
         fetch('/api/workspace/settings'),
         fetch('/api/workspace/members'),
         fetch('/api/workspace/invitations'),
-        fetch('/api/workspace/audit'),
+        fetch(auditUrl(activeAuditQuery)),
       ]);
       const [settings, rawMemberData, rawInvitationData, rawAuditData] = await Promise.all(responses.map((response) => response.json()));
       const memberData = parseMemberCollection(rawMemberData);
@@ -101,12 +109,12 @@ export default function WorkspaceSettingsPage() {
   useEffect(() => { void load(); }, []);
 
   async function loadMoreAudit() {
-    if (!auditCursor || auditLoading) return;
+    if (!auditCursor || auditLoading || retryingAudit) return;
     setAuditLoading(true);
     setActionStatus('Loading more audit events…');
     setAuditError(null);
     try {
-      const response = await fetch(`/api/workspace/audit?cursor=${encodeURIComponent(auditCursor)}`);
+      const response = await fetch(auditUrl(activeAuditQuery, auditCursor));
       const rawData = await readJson(response);
       const data = parseAuditPage(rawData);
       if (!response.ok || !data) throw new Error(workspaceSettingsErrorMessage(response.status, rawData, 'Unable to load more audit events.'));
@@ -122,10 +130,12 @@ export default function WorkspaceSettingsPage() {
     }
   }
 
-  async function retryAudit() {
+  async function retryAudit(filterQuery = activeAuditQuery) {
     setRetryingAudit(true);
+    setActiveAuditQuery(filterQuery);
+    setAuditCursor(null);
     try {
-      const response = await fetch('/api/workspace/audit');
+      const response = await fetch(auditUrl(filterQuery));
       const rawData = await readJson(response);
       const data = parseAuditPage(rawData);
       if (!response.ok || !data) throw new Error(workspaceSettingsErrorMessage(response.status, rawData, 'Unable to load administrative audit events.'));
@@ -137,6 +147,18 @@ export default function WorkspaceSettingsPage() {
     } finally {
       setRetryingAudit(false);
     }
+  }
+
+  function filterAudit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (auditLoading || retryingAudit) return;
+    const query = new URLSearchParams();
+    const form = new FormData(event.currentTarget);
+    for (const key of ['action', 'from', 'before']) {
+      const value = form.get(key);
+      if (typeof value === 'string' && value.trim()) query.set(key, value.trim());
+    }
+    void retryAudit(query.toString());
   }
 
   async function retryMembers() {
@@ -318,6 +340,26 @@ export default function WorkspaceSettingsPage() {
 
       <section className="min-w-0 rounded-2xl border border-[#E8E8E5] bg-white p-6 shadow-xs" aria-labelledby="audit-heading">
         <div className="mb-5 flex min-w-0 items-start gap-3"><ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-purple-700" aria-hidden="true" /><div className="min-w-0"><h2 id="audit-heading" className="break-words text-base font-semibold text-[#111111]">Administrative audit trail</h2><p className="mt-1 break-words text-xs text-[#686868]">Workspace membership and settings changes are attributed to the acting account.</p></div></div>
+        <form onSubmit={filterAudit} className="mb-4 flex flex-wrap items-end gap-3" aria-label="Filter audit history">
+          <label className="grid gap-1 text-xs text-[#333333]">Action
+            <select name="action" defaultValue={new URLSearchParams(activeAuditQuery).get('action') ?? ''} className="min-h-11 rounded-lg border border-[#D9D9D4] bg-white px-2">
+              <option value="">All actions</option>
+              <option value="workspace.updated">Workspace settings updated</option>
+              <option value="member.role_updated">Member role updated</option>
+              <option value="member.revoked">Member access revoked</option>
+              <option value="invitation.created">Invitation created</option>
+              <option value="invitation.accepted">Invitation accepted</option>
+              <option value="campaign.created">Campaign created</option>
+            </select>
+          </label>
+          <label className="grid gap-1 text-xs text-[#333333]">From (UTC)
+            <input type="date" name="from" defaultValue={new URLSearchParams(activeAuditQuery).get('from') ?? ''} className="min-h-11 rounded-lg border border-[#D9D9D4] px-2" />
+          </label>
+          <label className="grid gap-1 text-xs text-[#333333]">Before (UTC)
+            <input type="date" name="before" defaultValue={new URLSearchParams(activeAuditQuery).get('before') ?? ''} className="min-h-11 rounded-lg border border-[#D9D9D4] px-2" />
+          </label>
+          <Button type="submit" variant="outline" size="sm" disabled={auditLoading || retryingAudit} className="min-h-11">Apply filters</Button>
+        </form>
         {auditError ? <div ref={auditErrorRef} role="alert" aria-live="assertive" aria-atomic="true" tabIndex={-1} className="flex flex-wrap items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 outline-none focus-visible:ring-2 focus-visible:ring-rose-900 focus-visible:ring-offset-2"><span>{auditError}</span><Button type="button" variant="outline" size="sm" disabled={retryingAudit} aria-busy={retryingAudit ? 'true' : undefined} onClick={() => void retryAudit()} className="border-rose-300 text-rose-900 hover:bg-rose-100">Retry audit</Button></div> : audit.length === 0 ? <p role="status" aria-live="polite" aria-atomic="true" className="text-xs text-[#686868]">No administrative events recorded yet.</p> : <ul aria-label="Administrative events" className="divide-y divide-[#E8E8E5]">{audit.map((event) => { const safeCreatedAt = toSafeDisplayDateTime(event.createdAt); return <li key={event.id} className="flex min-w-0 flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0 break-words"><p className="break-words text-xs font-medium text-[#333333]">{formatAuditAction(event.action)}</p><p className="break-words text-[11px] text-[#686868]">{event.actorEmail || 'System'} · {event.targetType}</p></div><time className="shrink-0 text-[11px] font-mono text-[#686868]" dateTime={safeCreatedAt ?? undefined}>{formatDisplayDateTime(event.createdAt)}</time></li>; })}</ul>}
         {auditCursor && <Button type="button" variant="outline" className="mt-4 min-h-11" disabled={auditLoading} aria-busy={auditLoading ? 'true' : undefined} onClick={() => void loadMoreAudit()}>{auditLoading ? 'Loading audit events…' : 'Load more audit events'}</Button>}
       </section>

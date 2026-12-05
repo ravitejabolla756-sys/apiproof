@@ -12,6 +12,11 @@ import { initializeSlackReliabilitySqlite } from './slack-reliability-migration.
 import { SQLITE_GOOGLE_OAUTH_SCHEMA } from './google-oauth-migration.js';
 import { SQLITE_GITHUB_LOGIN_SCHEMA } from './github-login-migration.js';
 import { SQLITE_PROVIDER_CHANGE_MONITOR_SCHEMA } from './provider-change-monitor-migration.js';
+import { SQLITE_ORGANIZATION_SCHEMA } from './organization-migration.js';
+import { SQLITE_CAMPAIGN_SCHEMA } from '../campaigns/schema.js';
+import { SQLITE_FINDING_WORKFLOW_SCHEMA } from '../finding-workflow/schema.js';
+import { SQLITE_ORGANIZATION_NOTIFICATION_SCHEMA } from '../organization-notifications/schema.js';
+import { SQLITE_WORKSPACE_USAGE_EVENTS_SCHEMA } from '../billing/usage-events-schema.js';
 import { skipDefaultSeed } from './seed-policy.js';
 
 export * from './types.js';
@@ -144,6 +149,14 @@ export function initDatabase(dbPath?: string): DatabaseSync {
   db.exec(SQLITE_GOOGLE_OAUTH_SCHEMA);
   db.exec(SQLITE_GITHUB_LOGIN_SCHEMA);
   db.exec(SQLITE_PROVIDER_CHANGE_MONITOR_SCHEMA);
+  // These local schemas are additive test/runtime foundations. They are not
+  // registered in the production migration ledger while IDs 024-027 remain
+  // under external reconciliation.
+  db.exec(SQLITE_ORGANIZATION_SCHEMA);
+  db.exec(SQLITE_CAMPAIGN_SCHEMA);
+  db.exec(SQLITE_FINDING_WORKFLOW_SCHEMA);
+  db.exec(SQLITE_ORGANIZATION_NOTIFICATION_SCHEMA);
+  db.exec(SQLITE_WORKSPACE_USAGE_EVENTS_SCHEMA);
   initializeEmailVerificationSqlite(db);
   initializeSlackReliabilitySqlite(db);
 

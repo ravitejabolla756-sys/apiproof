@@ -1,3 +1,5 @@
+import type { ExtendedUsageMetric } from './usage-metrics.js';
+
 export interface PlanDefinition {
   id: string;
   name: string;
@@ -5,6 +7,8 @@ export interface PlanDefinition {
   /** null means custom pricing. */
   priceMonthly: number | null;
   currency: string;
+  /** Additional engineering quotas are opt-in and independent of pricing. */
+  meteredUsageLimits?: Partial<Record<ExtendedUsageMetric, number | null>>;
   limits: {
     /** null means unlimited for this metric. */
     maxRepositories: number | null;
@@ -65,5 +69,5 @@ export const PLANS: Record<string, PlanDefinition> = {
 };
 
 export function getPlanDefinition(planId: string): PlanDefinition {
-  return PLANS[planId] || PLANS.free!;
+  return Object.hasOwn(PLANS, planId) ? PLANS[planId]! : PLANS.free!;
 }

@@ -3,286 +3,134 @@ import { getDatabase } from '../db/index.js';
 import type { DatabaseAdapter } from '../db/types.js';
 import { getPlanDefinition, type PlanDefinition } from './plans.js';
 import { reconcileBillingEvent, type BillingWebhookEvent } from './provider.js';
+import { getWorkspaceSubscription, type WorkspaceSubscription } from './subscription.js';
+import { readUsageCounts, validateUsageResource, writeUsage } from './usage-store.js';
+import {
+  isCurrentBillingPeriod,
+  parseBillingPeriod,
+  USAGE_METRIC_KEYS,
+  type LegacyUsageMetric,
+  type WorkspaceUsageMetric,
+} from './usage-metrics.js';
 
-export interface WorkspaceSubscription {
-  workspaceId: string;
-  planId: string;
-  customerId: string | null;
-  subscriptionId: string | null;
-  status: 'active' | 'past_due' | 'canceled' | 'trialing' | 'incomplete' | 'unpaid';
-  currentPeriodStart: string;
-  currentPeriodEnd: string;
-  createdAt: string;
-  updatedAt: string;
+export { getWorkspaceSubscription, persistWorkspaceCustomerId, type WorkspaceSubscription } from './subscription.js';
+
+interface WorkspaceUsageValue {
+  current: number;
+  limit: number | null;
+  allowed: boolean;
 }
+
+type UsageMetricKey = (typeof USAGE_METRIC_KEYS)[WorkspaceUsageMetric];
 
 export interface WorkspaceUsageSummary {
   workspaceId: string;
   plan: PlanDefinition;
   subscription: WorkspaceSubscription;
-  metrics: {
-    repositories: { current: number; limit: number | null; allowed: boolean };
-    scans: { current: number; limit: number | null; allowed: boolean };
-    draftPrs: { current: number; limit: number | null; allowed: boolean };
-  };
+  metrics: Record<UsageMetricKey, WorkspaceUsageValue>;
 }
 
-export interface LimitCheckResult {
-  allowed: boolean;
-  metric: 'repositories' | 'scans' | 'draft_prs';
-  limit: number | null;
-  current: number;
+export interface LimitCheckResult extends WorkspaceUsageValue {
+  metric: WorkspaceUsageMetric;
   reason?: string;
 }
 
-function getDefaultPeriod(): { start: string; end: string } {
-  const now = new Date();
-  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
-  const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString();
-  return { start, end };
-}
-
-export async function getWorkspaceSubscription(
-  workspaceId: string,
-  runner: DatabaseAdapter = getDatabase(),
-): Promise<WorkspaceSubscription> {
-  const db = runner;
-  let row = await db.queryOne<{
-    workspace_id: string;
-    plan_id: string;
-    customer_id: string | null;
-    subscription_id: string | null;
-    status: string;
-    current_period_start: string;
-    current_period_end: string;
-    created_at: string;
-    updated_at: string;
-  }>(`
-    SELECT * FROM workspace_subscriptions WHERE workspace_id = ?
-  `, [workspaceId]);
-
-  if (!row) {
-    const period = getDefaultPeriod();
-    const now = new Date().toISOString();
-    try {
-      await db.execute(`
-        INSERT INTO workspace_subscriptions (workspace_id, plan_id, customer_id, subscription_id, status, current_period_start, current_period_end, created_at, updated_at)
-        VALUES (?, 'free', NULL, NULL, 'active', ?, ?, ?, ?)
-        ON CONFLICT (workspace_id) DO NOTHING
-      `, [workspaceId, period.start, period.end, now, now]);
-    } catch {
-      // Ignore conflict if inserted concurrently
-    }
-
-    row = await db.queryOne<{
-      workspace_id: string;
-      plan_id: string;
-      customer_id: string | null;
-      subscription_id: string | null;
-      status: string;
-      current_period_start: string;
-      current_period_end: string;
-      created_at: string;
-      updated_at: string;
-    }>(`
-      SELECT * FROM workspace_subscriptions WHERE workspace_id = ?
-    `, [workspaceId]);
-
-    if (!row) {
-      row = {
-        workspace_id: workspaceId,
-        plan_id: 'free',
-        customer_id: null,
-        subscription_id: null,
-        status: 'active',
-        current_period_start: period.start,
-        current_period_end: period.end,
-        created_at: now,
-        updated_at: now,
-      };
-    }
+function getMetricLimit(plan: PlanDefinition, metric: WorkspaceUsageMetric): number | null {
+  switch (metric) {
+    case 'repositories': return plan.limits.maxRepositories;
+    case 'scans': return plan.limits.maxScansPerMonth;
+    case 'draft_prs': return plan.limits.maxDraftPrsPerMonth;
+    default: return plan.meteredUsageLimits?.[metric] ?? null;
   }
-
-  return {
-    workspaceId: row.workspace_id,
-    planId: row.plan_id,
-    customerId: row.customer_id,
-    subscriptionId: row.subscription_id,
-    status: row.status as WorkspaceSubscription['status'],
-    currentPeriodStart: row.current_period_start,
-    currentPeriodEnd: row.current_period_end,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
-}
-
-/** Persist a provider customer identity once, without replacing a concurrent value. */
-export async function persistWorkspaceCustomerId(
-  workspaceId: string,
-  customerId: string,
-  runner: DatabaseAdapter = getDatabase(),
-): Promise<void> {
-  const db = runner;
-  await db.execute(
-    'UPDATE workspace_subscriptions SET customer_id = ?, updated_at = ? WHERE workspace_id = ? AND customer_id IS NULL',
-    [customerId, new Date().toISOString(), workspaceId],
-  );
 }
 
 export async function getWorkspaceUsageSummary(
   workspaceId: string,
-  runner: DatabaseAdapter = getDatabase(),
+  db: DatabaseAdapter = getDatabase(),
 ): Promise<WorkspaceUsageSummary> {
-  const db = runner;
-  const subscription = await getWorkspaceSubscription(workspaceId, db);
+  const now = new Date();
+  const subscription = await getWorkspaceSubscription(workspaceId, db, now);
   const plan = getPlanDefinition(subscription.planId);
+  const period = parseBillingPeriod(subscription.currentPeriodStart, subscription.currentPeriodEnd);
+  const counts = await readUsageCounts(db, workspaceId, period);
+  const canConsume = (subscription.status === 'active' || subscription.status === 'trialing')
+    && isCurrentBillingPeriod(period, now);
+  const metrics = Object.fromEntries(
+    (Object.keys(USAGE_METRIC_KEYS) as WorkspaceUsageMetric[]).map((metric) => {
+      const current = counts.get(metric) ?? 0;
+      const limit = getMetricLimit(plan, metric);
+      return [USAGE_METRIC_KEYS[metric], { current, limit, allowed: canConsume && (limit === null || current < limit) }];
+    }),
+  ) as WorkspaceUsageSummary['metrics'];
 
-  // Repositories count
-  const repoRow = await db.queryOne<{ count: number }>(`
-    SELECT COUNT(*) as count FROM repositories WHERE workspace_id = ? AND lifecycle = 'active' AND status != 'deleted'
-  `, [workspaceId]);
-  const repoUsageRow = await db.queryOne<{ total: number }>(`
-    SELECT SUM(count) as total FROM workspace_usage WHERE workspace_id = ? AND metric = 'repositories' AND period_start >= ?
-  `, [workspaceId, subscription.currentPeriodStart]);
-  const repoCount = Math.max(Number(repoRow?.count ?? 0), Number(repoUsageRow?.total ?? 0));
-
-  // Scans count
-  const scanRow = await db.queryOne<{ count: number }>(`
-    SELECT COUNT(*) as count FROM scans s
-    JOIN repositories r ON r.id = s.repository_id AND r.lifecycle = 'active'
-    WHERE r.workspace_id = ? AND s.status = 'completed' AND s.completed_at >= ?
-  `, [workspaceId, subscription.currentPeriodStart]);
-  const scanUsageRow = await db.queryOne<{ total: number }>(`
-    SELECT SUM(count) as total FROM workspace_usage WHERE workspace_id = ? AND metric = 'scans' AND period_start >= ?
-  `, [workspaceId, subscription.currentPeriodStart]);
-  const scanCount = Math.max(Number(scanRow?.count ?? 0), Number(scanUsageRow?.total ?? 0));
-
-  // Draft PRs count
-  const prRow = await db.queryOne<{ count: number }>(`
-    SELECT COUNT(*) as count FROM pull_requests pr
-    JOIN repositories r ON r.id = pr.repository_id AND r.lifecycle = 'active'
-    WHERE r.workspace_id = ? AND pr.created_at >= ?
-  `, [workspaceId, subscription.currentPeriodStart]);
-  const prUsageRow = await db.queryOne<{ total: number }>(`
-    SELECT SUM(count) as total FROM workspace_usage WHERE workspace_id = ? AND metric = 'draft_prs' AND period_start >= ?
-  `, [workspaceId, subscription.currentPeriodStart]);
-  const prCount = Math.max(Number(prRow?.count ?? 0), Number(prUsageRow?.total ?? 0));
-
-  const isActive = subscription.status === 'active' || subscription.status === 'trialing';
-
-  return {
-    workspaceId,
-    plan,
-    subscription,
-    metrics: {
-      repositories: {
-        current: repoCount,
-        limit: plan.limits.maxRepositories,
-        allowed: isActive && (plan.limits.maxRepositories === null || repoCount < plan.limits.maxRepositories),
-      },
-      scans: {
-        current: scanCount,
-        limit: plan.limits.maxScansPerMonth,
-        allowed: isActive && (plan.limits.maxScansPerMonth === null || scanCount < plan.limits.maxScansPerMonth),
-      },
-      draftPrs: {
-        current: prCount,
-        limit: plan.limits.maxDraftPrsPerMonth,
-        allowed: isActive && (plan.limits.maxDraftPrsPerMonth === null || prCount < plan.limits.maxDraftPrsPerMonth),
-      },
-    },
-  };
+  return { workspaceId, plan, subscription, metrics };
 }
 
 export async function checkWorkspaceLimit(
   workspaceId: string,
-  metric: 'repositories' | 'scans' | 'draft_prs',
-  runner: DatabaseAdapter = getDatabase(),
+  metric: WorkspaceUsageMetric,
+  db: DatabaseAdapter = getDatabase(),
 ): Promise<LimitCheckResult> {
-  const summary = await getWorkspaceUsageSummary(workspaceId, runner);
-  const sub = summary.subscription;
+  if (!Object.hasOwn(USAGE_METRIC_KEYS, metric)) throw new Error('INVALID_USAGE_METRIC');
+  const summary = await getWorkspaceUsageSummary(workspaceId, db);
+  const { status } = summary.subscription;
+  const target = summary.metrics[USAGE_METRIC_KEYS[metric]];
 
-  if (sub.status === 'canceled') {
+  if (status === 'canceled') {
     return {
-      allowed: false,
-      metric,
-      limit: 0,
-      current: 0,
+      allowed: false, metric, limit: 0, current: 0,
       reason: 'SUBSCRIPTION_CANCELED: Workspace subscription is canceled.',
     };
   }
 
-  if (sub.status === 'past_due' || sub.status === 'unpaid') {
+  if (status === 'past_due' || status === 'unpaid') {
     return {
-      allowed: false,
-      metric,
-      limit: 0,
-      current: 0,
+      allowed: false, metric, limit: 0, current: 0,
       reason: 'PAYMENT_PAST_DUE: Payment processing failed for workspace subscription.',
     };
   }
 
-  const metricKey = metric === 'repositories' ? 'repositories' : metric === 'scans' ? 'scans' : 'draftPrs';
-  const target = summary.metrics[metricKey];
-
   if (target.limit !== null && target.current >= target.limit) {
     return {
-      allowed: false,
-      metric,
-      limit: target.limit,
-      current: target.current,
+      ...target, metric,
       reason: `PLAN_LIMIT_EXCEEDED: Exceeded ${metric} limit of ${target.limit} for plan '${summary.plan.name}'.`,
     };
   }
 
-  // Unknown/incomplete subscription states must never fall through as an
-  // entitlement grant. The billing policy remains provider-neutral and
-  // fail-closed until an owner-approved lifecycle policy is active.
   if (!target.allowed) {
     return {
-      allowed: false,
-      metric,
-      limit: target.limit,
-      current: target.current,
+      ...target, metric,
       reason: 'BILLING_POLICY_UNAVAILABLE: Workspace entitlements are unavailable until subscription state is reconciled.',
     };
   }
 
-  return {
-    allowed: true,
-    metric,
-    limit: target.limit,
-    current: target.current,
-  };
+  return { ...target, metric };
 }
 
+export function recordWorkspaceUsage(
+  workspaceId: string,
+  metric: LegacyUsageMetric,
+  resourceId?: string,
+  db?: DatabaseAdapter,
+): Promise<void>;
+export function recordWorkspaceUsage(
+  workspaceId: string,
+  metric: WorkspaceUsageMetric,
+  resourceId: string,
+  db?: DatabaseAdapter,
+): Promise<void>;
 export async function recordWorkspaceUsage(
   workspaceId: string,
-  metric: 'repositories' | 'scans' | 'draft_prs',
-  _resourceId?: string,
-  runner: DatabaseAdapter = getDatabase(),
+  metric: WorkspaceUsageMetric,
+  resourceId?: string,
+  db: DatabaseAdapter = getDatabase(),
 ): Promise<void> {
-  const db = runner;
-  const sub = await getWorkspaceSubscription(workspaceId, db);
-  const now = new Date().toISOString();
-
-  // Upsert usage record
-  const existing = await db.queryOne<{ id: string; count: number }>(`
-    SELECT id, count FROM workspace_usage
-    WHERE workspace_id = ? AND metric = ? AND period_start = ?
-  `, [workspaceId, metric, sub.currentPeriodStart]);
-
-  if (existing) {
-    await db.execute(`
-      UPDATE workspace_usage SET count = count + 1, updated_at = ? WHERE id = ?
-    `, [now, existing.id]);
-  } else {
-    const id = `use_${crypto.randomBytes(12).toString('hex')}`;
-    await db.execute(`
-      INSERT INTO workspace_usage (id, workspace_id, metric, period_start, period_end, count, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, 1, ?, ?)
-    `, [id, workspaceId, metric, sub.currentPeriodStart, sub.currentPeriodEnd, now, now]);
-  }
+  validateUsageResource(metric, resourceId);
+  const now = new Date();
+  const subscription = await getWorkspaceSubscription(workspaceId, db, now);
+  const period = parseBillingPeriod(subscription.currentPeriodStart, subscription.currentPeriodEnd);
+  if (!period || !isCurrentBillingPeriod(period, now)) throw new Error('BILLING_PERIOD_UNAVAILABLE');
+  await writeUsage(db, workspaceId, metric, period, now.toISOString(), resourceId);
 }
 
 export async function processBillingWebhookEvent(event: BillingWebhookEvent): Promise<{ success: boolean; duplicate: boolean }> {
@@ -316,14 +164,20 @@ export async function processBillingWebhookEvent(event: BillingWebhookEvent): Pr
         workspace_id: string;
         status: WorkspaceSubscription['status'];
         plan_id: string;
+        current_period_start: string;
         current_period_end: string;
       }>(`
-        SELECT workspace_id, status, plan_id, current_period_end
+        SELECT workspace_id, status, plan_id, current_period_start, current_period_end
         FROM workspace_subscriptions WHERE customer_id = ?${tx.engine === 'postgres' ? ' FOR UPDATE' : ''}
       `, [event.customerId]);
 
       if (sub) {
-        const decision = reconcileBillingEvent(event, { status: sub.status, planId: sub.plan_id, currentPeriodEnd: sub.current_period_end });
+        const decision = reconcileBillingEvent(event, {
+          status: sub.status,
+          planId: sub.plan_id,
+          currentPeriodStart: sub.current_period_start,
+          currentPeriodEnd: sub.current_period_end,
+        });
         if (decision.action === 'apply') {
           await tx.execute(`
             UPDATE workspace_subscriptions

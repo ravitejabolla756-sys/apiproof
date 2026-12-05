@@ -1,19 +1,20 @@
 import { NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/server/auth.js';
 import { getAuthorizedWorkspaceInvoiceHistory } from '@/lib/server/billing/invoice-history.js';
-import { PRIVATE_NO_STORE_HEADERS, resolveWorkspaceForRequest } from '@/lib/server/organization-route.js';
+import { organizationErrorResponse, PRIVATE_NO_STORE_HEADERS, resolveWorkspaceForRequest } from '@/lib/server/organization-route.js';
+import { OrganizationServiceError } from '@/lib/server/organization-service.js';
 
 export async function GET(req: Request) {
   const user = await getCurrentUser(req);
   if (!user) return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401, headers: PRIVATE_NO_STORE_HEADERS });
 
-  const requestedWorkspaceId = new URL(req.url).searchParams.get('workspaceId');
   try {
-    const workspaceId = requestedWorkspaceId ?? (await resolveWorkspaceForRequest(req, user.id)).id;
+    const { id: workspaceId } = await resolveWorkspaceForRequest(req, user.id);
     return NextResponse.json(await getAuthorizedWorkspaceInvoiceHistory(user.id, workspaceId), {
       headers: PRIVATE_NO_STORE_HEADERS,
     });
   } catch (error) {
+    if (error instanceof OrganizationServiceError) return organizationErrorResponse(error);
     if (error instanceof Error && error.message === 'WORKSPACE_CAPABILITY_DENIED') {
       return NextResponse.json({ error: 'Billing access denied.', code: error.message }, { status: 403, headers: PRIVATE_NO_STORE_HEADERS });
     }
