@@ -10,7 +10,7 @@ export async function GET(req: Request) {
   if (!user) return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401, headers: PRIVATE_NO_STORE_HEADERS });
   try {
     const query = new URL(req.url).searchParams;
-    for (const key of ['cursor', 'action', 'targetType', 'from', 'before']) {
+    for (const key of ['cursor', 'action', 'targetType', 'search', 'from', 'before']) {
       if (query.getAll(key).length > 1) throw new OrganizationServiceError('Duplicate security parameter.', 'INVALID_AUDIT_FILTER');
     }
     const workspace = await resolveWorkspaceForRequest(req, user.id);
@@ -20,6 +20,7 @@ export async function GET(req: Request) {
       filters: {
         ...(query.get('action') ? { action: query.get('action')! } : {}),
         ...(query.get('targetType') ? { targetType: query.get('targetType')! } : {}),
+        ...(query.get('search') ? { search: query.get('search')! } : {}),
         ...(query.get('from') ? { from: query.get('from')! } : {}),
         ...(query.get('before') ? { before: query.get('before')! } : {}),
       },

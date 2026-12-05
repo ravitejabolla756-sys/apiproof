@@ -337,6 +337,7 @@ export async function listWorkspaceAuditEvents(userId: string, workspaceId: stri
 export interface WorkspaceAuditFilters {
   action?: string;
   targetType?: string;
+  search?: string;
   from?: string;
   before?: string;
 }
@@ -362,16 +363,19 @@ export async function listWorkspaceAuditPage(
   options: { filters?: WorkspaceAuditFilters; sessionId?: string } = {},
 ): Promise<WorkspaceAuditPage> {
   const pageSize = Number.isSafeInteger(limit) ? Math.min(Math.max(limit, 1), AUDIT_PAGE_SIZE) : AUDIT_PAGE_SIZE;
-  const { action, targetType } = options.filters ?? {};
+  const { action, targetType, search } = options.filters ?? {};
   if ([action, targetType].some((value) => value !== undefined && !/^[a-z][a-z0-9._-]{0,79}$/.test(value))) {
     throw new OrganizationServiceError('Invalid audit action or resource type.', 'INVALID_AUDIT_FILTER');
+  }
+  if (search !== undefined && (!/^[a-z0-9._:-]{1,80}$/i.test(search) || /[%_\\]/.test(search))) {
+    throw new OrganizationServiceError('Invalid audit search.', 'INVALID_AUDIT_FILTER');
   }
   const from = auditFilterDate(options.filters?.from);
   const before = auditFilterDate(options.filters?.before);
   if (from && before && from >= before) {
     throw new OrganizationServiceError('The range start must precede its end.', 'INVALID_AUDIT_FILTER');
   }
-  const scope = crypto.createHash('sha256').update(JSON.stringify([workspaceId, action, targetType, from, before])).digest('base64url');
+  const scope = crypto.createHash('sha256').update(JSON.stringify([workspaceId, action, targetType, search, from, before])).digest('base64url');
   const decoded = cursor === undefined ? undefined : decodeAuditCursor(cursor, scope);
   const clauses = ['a.workspace_id = ?'];
   const parameters: string[] = [workspaceId];
@@ -380,6 +384,10 @@ export async function listWorkspaceAuditPage(
     ['a.created_at >= ?', from], ['a.created_at < ?', before],
   ] as const) {
     if (value !== undefined) { clauses.push(clause); parameters.push(value); }
+  }
+  if (search !== undefined) {
+    clauses.push('(a.action LIKE ? OR a.target_type LIKE ?)');
+    parameters.push(`%${search}%`, `%${search}%`);
   }
   if (decoded) {
     clauses.push('(a.created_at < ? OR (a.created_at = ? AND a.id < ?))');

@@ -64,4 +64,17 @@ describe('Phase 5 security-center route filters', () => {
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({ events: [{ action: 'notification.policy_updated' }], actionCounts: { 'notification.policy_updated': 1 } });
   });
+
+  it('supports bounded search over redacted action and target-type fields', async () => {
+    const db = getDatabase();
+    const now = new Date().toISOString();
+    await db.execute(`INSERT INTO workspace_audit_events (id, workspace_id, actor_user_id, action, target_type, target_id, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, ['audit_search', 'ws_security_center', 'usr_security_center', 'notification.policy_updated', 'workspace', 'ws_security_center', '{}', now]);
+    const session = createSession('usr_security_center');
+    const response = await securityGet(new Request('https://apiproof.test/api/workspace/security?search=notification', {
+      headers: { cookie: `apiproof_session=${session.id}` },
+    }));
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({ events: [{ action: 'notification.policy_updated' }], actionCounts: { 'notification.policy_updated': 1 } });
+    await expect(securityGet(new Request('https://apiproof.test/api/workspace/security?search=%25', { headers: { cookie: `apiproof_session=${session.id}` } }))).resolves.toMatchObject({ status: 400 });
+  });
 });
