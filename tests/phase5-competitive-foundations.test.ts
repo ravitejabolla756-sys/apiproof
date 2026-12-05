@@ -4,9 +4,11 @@ import path from 'node:path';
 import { parseCodeowners, findCodeownersForPath, selectCodeownersLocation } from '../packages/analyzers/src/codeowners/index.js';
 import { closeDatabase, getDatabase, initDatabase } from '../apps/web/src/lib/server/db/index.js';
 import { createUserAsync } from '../apps/web/src/lib/server/auth.js';
+import { createSession } from '../apps/web/src/lib/server/auth.js';
 import { getDefaultWorkspaceForUser } from '../apps/web/src/lib/server/workspace-service.js';
 import { getWorkspaceUsageSummary, recordWorkspaceUsage } from '../apps/web/src/lib/server/billing/service.js';
 import { listOrganizationNotificationPreviews, previewOrganizationNotification } from '../apps/web/src/lib/server/organization-notifications/preview.js';
+import { GET as riskGet } from '../apps/web/src/app/api/workspace/risk/route.js';
 
 const TEST_DB_PATH = path.resolve('.tmp/test-phase5-foundations.db');
 
@@ -74,5 +76,25 @@ describe('Phase 5 competitive foundations', () => {
     ]);
     expect(await getDatabase().queryOne<{ count: number }>('SELECT COUNT(*) AS count FROM organization_notification_preview_records WHERE workspace_id = ?', [workspace.id])).toMatchObject({ count: 1 });
     await expect(listOrganizationNotificationPreviews({ workspaceId: workspace.id, actorUserId: user.id })).resolves.toMatchObject([{ id: preview.id, repositoryId, eventType: 'findings' }]);
+  });
+
+  it('filters organization risk findings using completed-scan evidence', async () => {
+    const user = await createUserAsync('phase5-risk@apiproof.test', 'Pass123!#$', 'Phase 5 Risk');
+    const workspace = await getDefaultWorkspaceForUser(user.id);
+    const db = getDatabase();
+    const repositoryId = 'repo_phase5_risk';
+    const scanId = 'scan_phase5_risk';
+    const now = new Date().toISOString();
+    await db.execute(`INSERT INTO repositories (id, workspace_id, owner, name, full_name, github_repository_id, default_branch, status, created_at) VALUES (?, ?, 'synthetic', 'risk', 'synthetic/risk', 'gh_risk', 'main', 'active', ?)`, [repositoryId, workspace.id, now]);
+    await db.execute(`INSERT INTO scans (id, repository_id, sha, status, provider, started_at, completed_at) VALUES (?, ?, ?, 'completed', 'github', ?, ?)`, [scanId, repositoryId, 'a'.repeat(40), now, now]);
+    const finding = (id: string, severity: string) => db.execute(`INSERT INTO findings (id, scan_id, repository_id, usage_id, change_id, provider, title, description, severity, confidence, file_path, line_number, symbol, status, reason, reason_codes, evidence, created_at) VALUES (?, ?, ?, ?, 'change-risk', 'github', 'Risk finding', 'Synthetic', ?, 0.9, ?, 4, ?, 'open', 'Synthetic evidence', '[]', '{}', ?)`, [id, scanId, repositoryId, `usage-${id}`, severity, `src/${id}.ts`, `call-${id}`, now]);
+    await finding('finding_phase5_critical', 'critical');
+    await finding('finding_phase5_low', 'low');
+    const session = createSession(user.id);
+    const response = await riskGet(new Request('https://apiproof.test/api/workspace/risk?severity=critical', { headers: { cookie: `apiproof_session=${session.id}` } }));
+    expect(response.status).toBe(200);
+    const payload = await response.json() as { findings?: Array<{ id: string; severity: string }> };
+    expect(payload.findings).toEqual([{ id: 'finding_phase5_critical', severity: 'critical', repositoryId, repositoryName: 'synthetic/risk', provider: 'github', changeId: 'change-risk', status: 'open', filePath: 'src/finding_phase5_critical.ts', lineNumber: 4, createdAt: now }]);
+    await expect(riskGet(new Request('https://apiproof.test/api/workspace/risk?severity=unknown', { headers: { cookie: `apiproof_session=${session.id}` } }))).resolves.toMatchObject({ status: 400 });
   });
 });
