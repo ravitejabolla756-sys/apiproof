@@ -1,0 +1,13 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+
+type Analytics = { period: { from: string; to: string }; evidence: { completeness: string }; scans: { total: number }; findings: { total: number; bySeverity: Record<string, number> }; migrations: { proposed: number }; pullRequests: { created: number } };
+
+export default function AnalyticsPage() {
+  const [data, setData] = useState<Analytics | null>(null);
+  const [state, setState] = useState<'loading' | 'ready' | 'unavailable'>('loading');
+  useEffect(() => { void fetch('/api/workspace/analytics', { cache: 'no-store' }).then(async (response) => { if (!response.ok) throw new Error(); setData(await response.json() as Analytics); setState('ready'); }).catch(() => setState('unavailable')); }, []);
+  return <div className="w-full max-w-5xl space-y-6"><div className="border-b border-[#E8E8E5] pb-6"><Link href="/dashboard" className="text-xs text-[#686868] hover:underline">← Dashboard</Link><h1 className="mt-3 text-3xl font-medium">Organization analytics</h1><p className="mt-2 text-xs text-[#686868]">Measured activity from persisted workspace records. No estimates are shown.</p></div>{state === 'loading' && <p role="status" className="text-xs text-[#686868]">Loading measured analytics…</p>}{state === 'unavailable' && <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">Analytics are unavailable until authorized workspace evidence is readable.</p>}{state === 'ready' && data && <><p className="text-[11px] text-[#686868]">{data.period.from} – {data.period.to} · evidence: {data.evidence.completeness}</p><div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{[['Scans', data.scans.total], ['Findings', data.findings.total], ['Migrations', data.migrations.proposed], ['Pull requests', data.pullRequests.created]].map(([label, value]) => <div key={String(label)} className="rounded-2xl border border-[#E8E8E5] bg-white p-5"><p className="text-xs text-[#686868]">{label}</p><p className="mt-2 text-3xl font-semibold">{value}</p></div>)}</div><section className="rounded-2xl border border-[#E8E8E5] bg-white p-5"><h2 className="text-sm font-semibold">Severity distribution</h2><div className="mt-4 grid gap-3 sm:grid-cols-2">{Object.entries(data.findings.bySeverity).map(([severity, count]) => <div key={severity} className="flex justify-between rounded-lg bg-[#F6F6F4] px-3 py-2 text-xs"><span className="capitalize">{severity}</span><strong>{count}</strong></div>)}</div></section><a href="/api/workspace/analytics?format=csv" className="text-xs font-medium text-purple-700 hover:underline">Download measured CSV export →</a></>}</div>;
+}
