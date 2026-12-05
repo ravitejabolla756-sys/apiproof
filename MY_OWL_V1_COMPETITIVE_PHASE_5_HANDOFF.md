@@ -21,7 +21,7 @@
 - Usage and entitlements are now visible through the existing billing capability boundary; no checkout, provider activation or entitlement mutation was added.
 - Notifications now include a read-only organization preview-history panel with an explicit `No delivery` state; external delivery remains disabled.
 - Repository detail now shows tenant-scoped ownership evidence and source provenance; assignment writes remain behind the existing workspace-settings authorization boundary.
-- Finding detail now shows tenant-scoped workflow state and bounded history; assignment, transition and suppression writes remain behind the existing CSRF, role, optimistic-version and evidence gates.
+- Finding detail now shows tenant-scoped workflow state and bounded history; assignment, transition and suppression writes remain behind the existing CSRF, role, optimistic-version and evidence gates. A bounded bulk PATCH route is also available with per-finding access checks and all-or-nothing semantics.
 - Security center now exposes bounded audit filters and older-event pagination; event payloads remain redacted and tenant-scoped, with no mutation path added.
 - Repository detail now permits only owner/admin roles to submit ownership replacements; the server still enforces workspace-settings capability, membership validation, CSRF and bounded cardinality.
 - Campaign detail now exposes only state-valid lifecycle actions and sends optimistic versions plus idempotency keys; worker execution, GitHub writes and PR creation remain gated.
