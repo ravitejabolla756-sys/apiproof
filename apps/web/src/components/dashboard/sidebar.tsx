@@ -31,6 +31,7 @@ import {
   ShieldAlert,
   Megaphone,
   ActivitySquare,
+  Gauge,
 } from "lucide-react";
 
 export function Sidebar() {
@@ -125,6 +126,7 @@ export function Sidebar() {
     { name: "Organization Risk", href: "/dashboard/risk", icon: ActivitySquare },
     { name: "Analytics", href: "/dashboard/analytics", icon: BarChart3 },
     { name: "Security Center", href: "/dashboard/security", icon: ShieldAlert },
+    { name: "Usage", href: "/dashboard/usage", icon: Gauge },
   ];
 
   const secondaryNav = [
