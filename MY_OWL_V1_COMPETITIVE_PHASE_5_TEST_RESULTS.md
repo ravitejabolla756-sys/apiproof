@@ -30,6 +30,7 @@ PostgreSQL and Docker runtime results require independently verified disposable 
 | Complete named Phase 5 test set | PASS — 4 files, 15 tests |
 
 | Campaign list/dashboard regression after final integration | PASS — 4 files, 15 tests |
+| Campaign detail route build | PASS — dynamic `/dashboard/campaigns/[id]` route compiled successfully |
 
 The two Vitest runs total 54 passing tests. External PostgreSQL, browser and live-provider checks were not claimed as local passes.
 
