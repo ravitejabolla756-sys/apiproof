@@ -41,6 +41,15 @@ export interface OrganizationNotificationPreviewReader {
   sessionId?: string;
 }
 
+export interface OrganizationNotificationDigestPreview {
+  workspaceId: string;
+  period: { from: string | null; to: string | null };
+  repositoryId: string | null;
+  evidence: { source: 'persisted_preview_records'; delivery: 'disabled'; complete: boolean; recordCount: number };
+  eventCounts: Record<string, number>;
+  channelCounts: Record<OrganizationNotificationChannel, { previewOnly: number; blocked: number; notConfigured: number }>;
+}
+
 function invalid(): never { throw new Error('ORGANIZATION_NOTIFICATION_INVALID_INPUT'); }
 
 function validateInput(input: OrganizationNotificationPreviewInput): void {
@@ -132,6 +141,58 @@ export async function listOrganizationNotificationPreviews(
         eventType: String(row.event_type) as OrganizationNotificationEvent, subjectId: String(row.subject_id),
         decisions: parseStoredDecisions(String(row.decisions_json)), createdAt: String(row.created_at),
       }));
+    }, input.sessionId);
+  } catch (error) {
+    if (error instanceof PostgresTenantContextError) throw new Error('ORGANIZATION_NOTIFICATION_NOT_FOUND', { cause: error });
+    throw error;
+  }
+}
+
+export async function summarizeOrganizationNotificationPreviews(
+  input: OrganizationNotificationPreviewReader & { from?: string; to?: string },
+  db: DatabaseAdapter = getDatabase(),
+): Promise<OrganizationNotificationDigestPreview> {
+  if (![input.workspaceId, input.actorUserId].every((value) => validateSafeId(value).valid)
+      || (input.repositoryId !== undefined && !validateSafeId(input.repositoryId).valid)) invalid();
+  const validateDate = (value: string | undefined): string | undefined => {
+    if (value === undefined) return undefined;
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(value) || !Number.isFinite(Date.parse(value))) invalid();
+    return new Date(value).toISOString();
+  };
+  const from = validateDate(input.from);
+  const to = validateDate(input.to);
+  if (from && to && from >= to) throw new Error('ORGANIZATION_NOTIFICATION_INVALID_PERIOD');
+  if (db.engine !== 'sqlite') throw new Error('ORGANIZATION_NOTIFICATION_UNAVAILABLE');
+  try {
+    return await withPostgresTenantContext(db, input.actorUserId, input.workspaceId, async (tx) => {
+      const member = await tx.queryOne<{ role: string }>(
+        'SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?', [input.workspaceId, input.actorUserId],
+      );
+      if (!member || !workspaceRoleCan(member.role, 'audit:read')) throw new Error('ORGANIZATION_NOTIFICATION_FORBIDDEN');
+      const clauses = ['workspace_id = ?'];
+      const params: string[] = [input.workspaceId];
+      if (input.repositoryId) { clauses.push('repository_id = ?'); params.push(input.repositoryId); }
+      if (from) { clauses.push('created_at >= ?'); params.push(from); }
+      if (to) { clauses.push('created_at < ?'); params.push(to); }
+      const rows = await tx.query<{ event_type: string; decisions_json: string }>(
+        `SELECT event_type, decisions_json FROM organization_notification_preview_records WHERE ${clauses.join(' AND ')} ORDER BY created_at DESC, id DESC LIMIT 101`, params,
+      );
+      const eventCounts: Record<string, number> = {};
+      const channelCounts: OrganizationNotificationDigestPreview['channelCounts'] = {
+        in_app: { previewOnly: 0, blocked: 0, notConfigured: 0 }, email: { previewOnly: 0, blocked: 0, notConfigured: 0 }, slack: { previewOnly: 0, blocked: 0, notConfigured: 0 },
+      };
+      for (const row of rows.slice(0, 100)) {
+        eventCounts[row.event_type] = (eventCounts[row.event_type] ?? 0) + 1;
+        for (const decision of parseStoredDecisions(row.decisions_json)) {
+          if (decision.delivery === 'preview_only') channelCounts[decision.channel].previewOnly += 1;
+          else if (decision.delivery === 'blocked') channelCounts[decision.channel].blocked += 1;
+          else channelCounts[decision.channel].notConfigured += 1;
+        }
+      }
+      return {
+        workspaceId: input.workspaceId, period: { from: from ?? null, to: to ?? null }, repositoryId: input.repositoryId ?? null,
+        evidence: { source: 'persisted_preview_records', delivery: 'disabled', complete: rows.length <= 100, recordCount: Math.min(rows.length, 100) }, eventCounts, channelCounts,
+      };
     }, input.sessionId);
   } catch (error) {
     if (error instanceof PostgresTenantContextError) throw new Error('ORGANIZATION_NOTIFICATION_NOT_FOUND', { cause: error });

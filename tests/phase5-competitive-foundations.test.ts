@@ -7,8 +7,9 @@ import { createUserAsync } from '../apps/web/src/lib/server/auth.js';
 import { createSession } from '../apps/web/src/lib/server/auth.js';
 import { getDefaultWorkspaceForUser } from '../apps/web/src/lib/server/workspace-service.js';
 import { getWorkspaceUsageSummary, recordWorkspaceUsage } from '../apps/web/src/lib/server/billing/service.js';
-import { listOrganizationNotificationPreviews, previewOrganizationNotification } from '../apps/web/src/lib/server/organization-notifications/preview.js';
+import { listOrganizationNotificationPreviews, previewOrganizationNotification, summarizeOrganizationNotificationPreviews } from '../apps/web/src/lib/server/organization-notifications/preview.js';
 import { GET as riskGet } from '../apps/web/src/app/api/workspace/risk/route.js';
+import { GET as notificationPreviewGet } from '../apps/web/src/app/api/workspace/notifications/preview/route.js';
 
 const TEST_DB_PATH = path.resolve('.tmp/test-phase5-foundations.db');
 
@@ -76,6 +77,13 @@ describe('Phase 5 competitive foundations', () => {
     ]);
     expect(await getDatabase().queryOne<{ count: number }>('SELECT COUNT(*) AS count FROM organization_notification_preview_records WHERE workspace_id = ?', [workspace.id])).toMatchObject({ count: 1 });
     await expect(listOrganizationNotificationPreviews({ workspaceId: workspace.id, actorUserId: user.id })).resolves.toMatchObject([{ id: preview.id, repositoryId, eventType: 'findings' }]);
+    await expect(summarizeOrganizationNotificationPreviews({ workspaceId: workspace.id, actorUserId: user.id })).resolves.toMatchObject({
+      evidence: { source: 'persisted_preview_records', delivery: 'disabled', complete: true, recordCount: 1 },
+      eventCounts: { findings: 1 }, channelCounts: { in_app: { previewOnly: 1 }, email: { notConfigured: 1 }, slack: { notConfigured: 1 } },
+    });
+    const digestResponse = await notificationPreviewGet(new Request('https://apiproof.test/api/workspace/notifications/preview?mode=digest', { headers: { cookie: `apiproof_session=${createSession(user.id).id}` } }));
+    expect(digestResponse.status).toBe(200);
+    await expect(digestResponse.json()).resolves.toMatchObject({ digest: { evidence: { delivery: 'disabled', recordCount: 1 }, eventCounts: { findings: 1 } } });
   });
 
   it('filters organization risk findings using completed-scan evidence', async () => {

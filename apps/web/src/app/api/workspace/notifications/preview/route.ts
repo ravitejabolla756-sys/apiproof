@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { extractSessionId, getCurrentUser } from '@/lib/server/auth.js';
-import { listOrganizationNotificationPreviews, previewOrganizationNotification, type OrganizationNotificationEvent } from '@/lib/server/organization-notifications/preview.js';
+import { listOrganizationNotificationPreviews, previewOrganizationNotification, summarizeOrganizationNotificationPreviews, type OrganizationNotificationEvent } from '@/lib/server/organization-notifications/preview.js';
 import { PRIVATE_NO_STORE_HEADERS, resolveWorkspaceForRequest } from '@/lib/server/organization-route.js';
 import { assertCsrfProtection, badRequestResponse, forbiddenCsrfResponse } from '@/lib/server/validation.js';
 
@@ -9,8 +9,13 @@ export async function GET(req: Request) {
   if (!user) return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401, headers: PRIVATE_NO_STORE_HEADERS });
   try {
     const workspace = await resolveWorkspaceForRequest(req, user.id);
-    const repositoryId = new URL(req.url).searchParams.get('repositoryId') ?? undefined;
+    const query = new URL(req.url).searchParams;
+    const repositoryId = query.get('repositoryId') ?? undefined;
     const sessionId = extractSessionId(req);
+    if (query.get('mode') === 'digest') {
+      const digest = await summarizeOrganizationNotificationPreviews({ workspaceId: workspace.id, actorUserId: user.id, ...(repositoryId ? { repositoryId } : {}), ...(query.get('from') ? { from: query.get('from')! } : {}), ...(query.get('to') ? { to: query.get('to')! } : {}), ...(sessionId ? { sessionId } : {}) });
+      return NextResponse.json({ digest }, { headers: PRIVATE_NO_STORE_HEADERS });
+    }
     const previews = await listOrganizationNotificationPreviews({ workspaceId: workspace.id, actorUserId: user.id, ...(repositoryId ? { repositoryId } : {}), ...(sessionId ? { sessionId } : {}) });
     return NextResponse.json({ previews }, { headers: PRIVATE_NO_STORE_HEADERS });
   } catch (error) {
