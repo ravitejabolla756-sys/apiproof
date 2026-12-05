@@ -102,6 +102,8 @@ PostgreSQL and Docker runtime results require independently verified disposable 
 | Organization operations overview regression | PASS — foundation suite includes service and authenticated API coverage; 6 focused tests |
 | Expanded Phase 5 regression after operations overview | PASS — 6 files, 28 tests |
 | Web production build after operations overview | PASS — 101 static pages generated; `/api/workspace/operations` and the updated dashboard compiled; existing Next ESLint advisory only |
+| Operations cross-tenant isolation and parser hardening | PASS — included in the 6-file, 28-test expanded regression; unrelated workspace access returns 404 |
+| Web production build after operations hardening | PASS — 101 static pages generated; operations route and dashboard compiled; existing Next ESLint advisory only |
 
 The latest focused Phase 5 run passed 25 tests across 6 files. External PostgreSQL, browser and live-provider checks were not claimed as local passes.
 
