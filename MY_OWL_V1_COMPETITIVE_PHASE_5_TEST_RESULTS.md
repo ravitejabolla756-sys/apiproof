@@ -99,6 +99,9 @@ PostgreSQL and Docker runtime results require independently verified disposable 
 | Security-center search typecheck and lint | PASS |
 | Expanded Phase 5 regression after security search | PASS — 6 files, 27 tests |
 | Web production build after security search | PASS — 100 static pages generated; `/dashboard/security` compiled; existing Next ESLint advisory only |
+| Organization operations overview regression | PASS — foundation suite includes service and authenticated API coverage; 6 focused tests |
+| Expanded Phase 5 regression after operations overview | PASS — 6 files, 28 tests |
+| Web production build after operations overview | PASS — 101 static pages generated; `/api/workspace/operations` and the updated dashboard compiled; existing Next ESLint advisory only |
 
 The latest focused Phase 5 run passed 25 tests across 6 files. External PostgreSQL, browser and live-provider checks were not claimed as local passes.
 

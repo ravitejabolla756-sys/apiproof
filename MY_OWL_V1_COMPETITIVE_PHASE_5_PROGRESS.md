@@ -7,7 +7,7 @@
 
 ## Verified local implementation checkpoint
 
-- Current local implementation checkpoint before this documentation commit: `59d1a502c8d392a24dbb6f3a807510a9b10f7f02` on `codex/v1-competitive-phase-5`; worktree clean before this documentation update.
+- Current local implementation checkpoint before this documentation commit: `3884e430f2404821179eeb01965047780a96800c` on `codex/v1-competitive-phase-5`; worktree clean before this documentation update.
 
 - Added additive SQLite foundations for campaigns, finding workflow events, organization notification previews and keyed workspace usage events. No production migration ID was added and no PostgreSQL schema was installed.
 - Added exact-SHA and complete-scan evidence checks, bounded CODEOWNERS parsing with last-match precedence, and coordinated finding workflow state with optimistic revisions, assignment, suppression and audit events.
@@ -58,5 +58,6 @@
 - Extended the security center with bounded redacted evidence metadata: workspace scope, page completeness, action counts and target-type counts. The API remains read-only and uses the existing audit capability boundary.
 - Added an authenticated organization notification digest-preview mode over persisted preview records, bounded to 100 records with event/channel counts and explicit delivery-disabled evidence. It never enqueues or sends notifications.
 - Added bounded security-center search over redacted action and target-type fields. Wildcards and unsafe input are rejected, and cursor scopes include the search term to prevent cross-filter pagination.
+- Added the authenticated `/api/workspace/operations` overview and dashboard evidence panel, composing tenant-scoped risk, campaign, notification and audit summaries without duplicating mutable state or enabling external actions.
 
-COMP-33, COMP-34, COMP-36, COMP-38, COMP-40 and COMP-41 remain partial because independently verified PostgreSQL/staging evidence and portions of the complete customer journey are not complete. COMP-38 now has measured provider/repository, scan-duration and suppression analytics locally integrated, but still requires broader runtime acceptance. COMP-35 now has single and bounded bulk route integration, but still requires broader runtime acceptance; COMP-37 remains locally integrated with external CODEOWNERS and PostgreSQL evidence open. Production remains NO-GO.
+COMP-33, COMP-34, COMP-36, COMP-38, COMP-40 and COMP-41 are locally integrated but remain externally unaccepted because independently verified PostgreSQL/staging evidence and portions of the complete customer journey are not complete. COMP-38 now has measured provider/repository, scan-duration and suppression analytics locally integrated, but still requires broader runtime acceptance. COMP-35 now has single and bounded bulk route integration, but still requires broader runtime acceptance; COMP-37 remains locally integrated with external CODEOWNERS and PostgreSQL evidence open. Production remains NO-GO.

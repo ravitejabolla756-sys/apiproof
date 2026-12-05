@@ -1,7 +1,7 @@
 # MY OWL V1 Competitive Phase 5 Handoff
 
 - Branch `codex/v1-competitive-phase-5`
-- Latest implementation checkpoint `59d1a502c8d392a24dbb6f3a807510a9b10f7f02`; this documentation update creates the next local checkpoint.
+- Latest implementation checkpoint `3884e430f2404821179eeb01965047780a96800c`; this documentation update creates the next local checkpoint.
 - Starting commit `8c1f4f885c1dff77d2b6bacbe949574d2b3a36c5`
 - Status in progress. See the progress file for verified implementation checkpoints.
 - Local checkpoint: focused regression 54/54 PASS, full TypeScript PASS, Phase 5 ESLint PASS, and web production build PASS.
@@ -28,7 +28,7 @@
 - Campaign detail now exposes only state-valid lifecycle actions and sends optimistic versions plus idempotency keys; worker execution, GitHub writes and PR creation remain gated.
 - Analytics now exposes the API's bounded UTC period selector and exports exactly the measured period; no synthetic latency or completion metrics were added.
 - Notifications now permit an authorized user to record an organization preview from the dashboard; repository identity is selected from the tenant-scoped repository API and delivery remains disabled.
-- Main dashboard now provides an organization-operations navigation strip across the Phase 5 surfaces; it does not aggregate or duplicate evidence and therefore cannot overstate completeness.
+- Main dashboard now provides an organization-operations navigation strip plus a read-only tenant-scoped operations evidence panel. The panel composes existing persisted evidence and labels optional stores unavailable; it does not execute external actions or duplicate mutable state.
 - Finding detail now exposes owner/admin-only assignment, lifecycle transition and suppression controls. Writes remain evidence-bound, CSRF-protected, optimistic-versioned and server-authorized; no external action is triggered.
 - Bulk finding workflow PATCH is now exposed with a 20-item cap, per-finding repository authorization, shared optimistic-version validation and all-or-nothing transaction semantics.
 - Campaign detail links each persisted finding to the authorized finding review/workflow surface; no new data source or external action was introduced.
