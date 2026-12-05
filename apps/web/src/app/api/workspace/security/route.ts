@@ -3,7 +3,7 @@ import { extractSessionId, getCurrentUser } from '@/lib/server/auth.js';
 import { listWorkspaceAuditPage, OrganizationServiceError } from '@/lib/server/organization-service.js';
 import { organizationErrorResponse, PRIVATE_NO_STORE_HEADERS, resolveWorkspaceForRequest } from '@/lib/server/organization-route.js';
 
-const SECURITY_ACTION_PREFIXES = ['auth.', 'workspace.', 'finding.', 'finding_workflow.', 'billing.', 'integration.', 'member.'];
+const SECURITY_ACTION_PREFIXES = ['auth.', 'workspace.', 'finding.', 'finding_workflow.', 'billing.', 'integration.', 'member.', 'notification.'];
 
 export async function GET(req: Request) {
   const user = await getCurrentUser(req);
