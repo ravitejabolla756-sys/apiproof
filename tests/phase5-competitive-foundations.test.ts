@@ -117,9 +117,11 @@ describe('Phase 5 competitive foundations', () => {
     await db.execute(`INSERT INTO repositories (id, workspace_id, owner, name, full_name, github_repository_id, default_branch, status, created_at) VALUES (?, ?, 'synthetic', 'operations', 'synthetic/operations', 'gh_operations', 'main', 'active', ?)`, [repositoryId, workspace.id, now]);
     await db.execute(`INSERT INTO scans (id, repository_id, sha, status, provider, started_at, completed_at) VALUES (?, ?, ?, 'completed', 'github', ?, ?)`, ['scan_phase5_operations', repositoryId, 'c'.repeat(40), now, now]);
     await db.execute(`INSERT INTO findings (id, scan_id, repository_id, usage_id, change_id, provider, title, description, severity, confidence, file_path, line_number, symbol, status, reason, reason_codes, evidence, created_at) VALUES (?, ?, ?, ?, 'change-operations', 'github', 'Operations finding', 'Synthetic', 'critical', 0.9, 'src/app.ts', 1, 'run', 'open', 'Synthetic evidence', '[]', '{}', ?)`, ['finding_phase5_operations', 'scan_phase5_operations', repositoryId, 'usage_phase5_operations', now]);
+    await db.execute(`INSERT INTO workspace_subscriptions (workspace_id, plan_id, status, current_period_start, current_period_end, created_at, updated_at) VALUES (?, 'free', 'active', ?, ?, ?, ?)`, [workspace.id, now, new Date(Date.now() + 31 * 24 * 60 * 60 * 1000).toISOString(), now, now]);
     const overview = await readOrganizationOperations(workspace.id, user.id);
     expect(overview.risk).toMatchObject({ status: 'measured', completedRepositories: 1, openFindings: 1, criticalFindings: 1 });
     expect(overview.notifications.delivery).toBe('disabled');
+    expect(overview.usage).toMatchObject({ status: 'measured', planId: 'free', subscriptionStatus: 'active' });
     const response = await operationsGet(new Request('https://apiproof.test/api/workspace/operations', { headers: { cookie: `apiproof_session=${createSession(user.id).id}` } }));
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({ workspaceId: workspace.id, risk: { openFindings: 1 }, notifications: { delivery: 'disabled' } });

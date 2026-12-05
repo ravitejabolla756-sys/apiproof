@@ -109,8 +109,10 @@ PostgreSQL and Docker runtime results require independently verified disposable 
 | Web typecheck with incremental output disabled | PASS |
 | Targeted ESLint after usage evidence | PASS |
 | Web production build after usage evidence | BLOCKED — existing generated shared-package output files reject writes with EPERM; no application compilation result claimed |
+| Measured usage operations regression | PASS — synthetic persisted subscription resolves measured free-plan usage without checkout or provider calls |
+| Web production build retry with approved local artifact writes | PASS — 101 static pages generated; operations route and dashboard compiled; existing Next ESLint advisory only |
 
-The latest focused Phase 5 run passed 28 tests across 6 files. External PostgreSQL, browser and live-provider checks were not claimed as local passes. The follow-up web build was blocked before application compilation by EPERM writes to existing generated shared-package output; the prior operations build remains the latest successful production-build evidence.
+The latest focused Phase 5 run passed 28 tests across 6 files. External PostgreSQL, browser and live-provider checks were not claimed as local passes. The first build attempt was blocked by sandbox artifact permissions; the approved local retry completed successfully with 101 generated pages.
 
 ## Repository-wide regression evidence
 
