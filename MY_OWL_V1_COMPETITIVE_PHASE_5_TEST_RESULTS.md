@@ -18,6 +18,7 @@ PostgreSQL and Docker runtime results require independently verified disposable 
 
 | Campaign contract, foundation, organization, billing and PostgreSQL safety regression set | PASS — 5 files, 46 tests |
 | Notification preview foundation | PASS — 1 file, 4 tests |
+| Notification preview history read path | PASS — covered by the Phase 5 foundation suite (4/4) |
 | Campaign and finding-workflow contract tests | PASS — 1 file, 3 tests |
 | Organization risk route typecheck/lint | PASS |
 | Organization risk route coverage semantics | PASS — typechecked; runtime fixture coverage still pending |

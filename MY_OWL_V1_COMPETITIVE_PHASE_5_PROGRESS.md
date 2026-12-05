@@ -7,7 +7,7 @@
 
 ## Verified local implementation checkpoint
 
-- Current local checkpoint before this documentation commit: `fe0fa500e44ce7a7a51448d883ee79203986d1b5` on `codex/v1-competitive-phase-5`; worktree clean.
+- Current local checkpoint before this documentation commit: `19f8e9fc79093c385399d1e92e833ce01766011a` on `codex/v1-competitive-phase-5`; worktree clean.
 
 - Added additive SQLite foundations for campaigns, finding workflow events, organization notification previews and keyed workspace usage events. No production migration ID was added and no PostgreSQL schema was installed.
 - Added exact-SHA and complete-scan evidence checks, bounded CODEOWNERS parsing with last-match precedence, and coordinated finding workflow state with optimistic revisions, assignment, suppression and audit events.
@@ -30,5 +30,6 @@
 - Repository-wide Vitest regression passed: 231 files passed, 3 skipped; 1,753 tests passed, 16 skipped and 19 todo. No regression failures were observed after the Phase 5 dashboard and campaign-scope changes.
 - Added a bounded, tenant-authorized campaign list API response and a read-only `/dashboard/campaigns` surface. It exposes persisted coordination state only; execution, GitHub writes, PR creation and external notification delivery remain gated.
 - Added a read-only `/dashboard/risk` surface for the existing organization risk endpoint. It preserves explicit COMPLETE/INCOMPLETE/UNAVAILABLE coverage and stale-scan signaling instead of presenting partial evidence as a complete posture.
+- Added tenant-authorized GET history for organization notification previews with optional repository filtering and bounded results. Stored decisions are read-only previews; no delivery job or external provider call is created.
 
 COMP-33, COMP-34, COMP-36, COMP-38, COMP-40 and COMP-41 remain partial because customer-facing routes/dashboard integration and independently verified PostgreSQL/staging evidence are not complete. COMP-35 and COMP-37 have local service/parser foundations but still require route integration and broader acceptance coverage. Production remains NO-GO.
