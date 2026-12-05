@@ -1,10 +1,12 @@
 "use client";
 
-import { use, useEffect, useRef, useState } from "react";
+import { use, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { StatusPill } from "@/components/ui/status-pill";
 import { Button } from "@/components/ui/button";
 import { parseRepositoryDetailResponse, parseScanActionResponse, type FindingRecord, type RepositoryDetail, type ScanRecord } from "@/lib/repository-contract";
+import { parseMemberCollection, type MemberProjection } from "@/lib/organization-collection-contract";
+import { parseWorkspaceSettings, type WorkspaceSettingsProjection } from "@/lib/organization-settings-contract";
 import {
   GitBranch,
   AlertTriangle,
@@ -43,6 +45,10 @@ export default function RepositoryDetailPage({
   const [findings, setFindings] = useState<FindingRecord[]>([]);
   const [owners, setOwners] = useState<RepositoryOwner[]>([]);
   const [ownerState, setOwnerState] = useState<OwnerState>("loading");
+  const [workspaceSettings, setWorkspaceSettings] = useState<WorkspaceSettingsProjection | null>(null);
+  const [members, setMembers] = useState<MemberProjection[]>([]);
+  const [selectedOwnerIds, setSelectedOwnerIds] = useState<string[]>([]);
+  const [ownerSaving, setOwnerSaving] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
@@ -74,10 +80,24 @@ export default function RepositoryDetailPage({
         const parsedOwners = parseRepositoryOwners(ownerPayload);
         if (!ownerResponse.ok || !parsedOwners) throw new Error("Repository ownership is unavailable.");
         setOwners(parsedOwners);
+        setSelectedOwnerIds(parsedOwners.map((owner) => owner.userId));
         setOwnerState("ready");
       } catch {
         setOwners([]);
         setOwnerState("unavailable");
+      }
+      try {
+        const [settingsResponse, membersResponse] = await Promise.all([
+          fetch("/api/workspace/settings", { cache: "no-store" }),
+          fetch("/api/workspace/members", { cache: "no-store" }),
+        ]);
+        const settings = parseWorkspaceSettings(await settingsResponse.json());
+        const memberCollection = parseMemberCollection(await membersResponse.json());
+        setWorkspaceSettings(settings);
+        setMembers(memberCollection ?? []);
+      } catch {
+        setWorkspaceSettings(null);
+        setMembers([]);
       }
     } catch (loadErrorValue) {
       setLoadError(loadErrorValue instanceof Error ? loadErrorValue.message : "Repository details are temporarily unavailable.");
@@ -117,6 +137,30 @@ export default function RepositoryDetailPage({
       setMessage({ text: err instanceof Error ? err.message : String(err), error: true });
     } finally {
       setScanning(false);
+    }
+  }
+
+  async function saveOwners(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!repo || !workspaceSettings || (workspaceSettings.role !== "owner" && workspaceSettings.role !== "admin")) return;
+    setOwnerSaving(true);
+    setMessage(null);
+    try {
+      const response = await fetch(`/api/workspace/repositories/${repo.id}/owners`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ownerUserIds: selectedOwnerIds }),
+      });
+      const payload: unknown = await response.json();
+      const parsedOwners = parseRepositoryOwners(payload);
+      if (!response.ok || !parsedOwners) throw new Error("Repository ownership could not be updated.");
+      setOwners(parsedOwners);
+      setSelectedOwnerIds(parsedOwners.map((owner) => owner.userId));
+      setMessage({ text: "Repository ownership updated." });
+    } catch (error) {
+      setMessage({ text: error instanceof Error ? error.message : "Repository ownership could not be updated.", error: true });
+    } finally {
+      setOwnerSaving(false);
     }
   }
 
@@ -310,6 +354,7 @@ export default function RepositoryDetailPage({
           <p className="mt-1 text-xs text-[#686868]">Workspace-scoped ownership evidence used for review routing. This view is read-only.</p>
         </div>
         {ownerState === "loading" ? <p role="status" className="text-xs text-[#686868]">Loading ownership evidence…</p> : ownerState === "unavailable" ? <p role="status" className="rounded-xl border border-dashed border-[#D8D8D4] bg-[#FAFAF8] p-3 text-xs text-[#686868]">Ownership evidence is unavailable until the authorized ownership store is ready.</p> : owners.length === 0 ? <p role="status" className="text-xs text-[#686868]">No owners are assigned to this repository.</p> : <ul aria-label="Repository owners" className="divide-y divide-[#E8E8E5]">{owners.map((owner) => <li key={owner.userId} className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0"><p className="truncate text-sm font-medium text-[#111111]">{owner.name}</p><p className="truncate text-xs text-[#686868]">{owner.email}</p></div><span className="shrink-0 rounded-full border border-[#D8D8D4] px-2.5 py-1 text-[11px] capitalize text-[#686868]">{owner.source}</span></li>)}</ul>}
+        {workspaceSettings && (workspaceSettings.role === "owner" || workspaceSettings.role === "admin") && <form onSubmit={saveOwners} className="space-y-3 border-t border-[#E8E8E5] pt-4"><label htmlFor="repository-owner-users" className="block text-xs font-medium text-[#333333]">Assign workspace owners</label><select id="repository-owner-users" multiple value={selectedOwnerIds} onChange={(event) => setSelectedOwnerIds(Array.from(event.target.selectedOptions, (option) => option.value))} disabled={ownerSaving} className="min-h-28 w-full rounded-lg border border-[#D8D8D4] bg-white p-2 text-base text-[#111111]">{members.map((member) => <option key={member.userId} value={member.userId}>{member.name} · {member.email}</option>)}</select><p className="text-[11px] text-[#686868]">Hold Ctrl/Cmd to select multiple members. Saving replaces only this repository’s owner assignments.</p><Button type="submit" size="sm" disabled={ownerSaving} aria-busy={ownerSaving ? "true" : undefined}>{ownerSaving ? "Saving…" : "Save owners"}</Button></form>}
       </section>
 
       {/* REPOSITORY FINDINGS */}
