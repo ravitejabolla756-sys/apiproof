@@ -5,7 +5,7 @@ import Link from "next/link";
 import { StatusPill } from "@/components/ui/status-pill";
 import { Button } from "@/components/ui/button";
 import { CompatibilityMap } from "@/components/dashboard/compatibility-map";
-import { ArrowUpRight, AlertTriangle, GitBranch, ArrowRight, CheckCircle2, RefreshCw, Plus, Loader2, ShieldCheck, ScanLine, ExternalLink } from "lucide-react";
+import { ArrowUpRight, AlertTriangle, GitBranch, ArrowRight, CheckCircle2, RefreshCw, Plus, Loader2, ShieldCheck, ScanLine, ExternalLink, Megaphone, ActivitySquare, BarChart3, ShieldAlert, Gauge, Bell } from "lucide-react";
 import { ConnectRepoModal } from "@/components/dashboard/connect-repo-modal";
 import { parseOverviewResponse, type OverviewData } from "@/lib/dashboard-overview-contract";
 
@@ -141,6 +141,22 @@ export default function DashboardOverviewPage() {
           </div>
         </div>
       </div>
+
+      <section aria-labelledby="organization-operations-heading" className="rounded-[24px] border border-[#E8E8E5] bg-white p-6 shadow-xs">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+          <div><p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-purple-700">Organization operations</p><h2 id="organization-operations-heading" className="mt-2 text-base font-semibold text-[#111111]">Review the workspace from evidence to action</h2><p className="mt-1 text-xs text-[#686868]">Each surface is tenant-scoped and preserves the existing approval gates. External delivery and repository writes remain disabled until explicitly authorized.</p></div>
+        </div>
+        <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {[
+            { href: '/dashboard/campaigns', label: 'Campaigns', description: 'Coordinate reviewed changes across repositories.', icon: Megaphone },
+            { href: '/dashboard/risk', label: 'Organization risk', description: 'Review completed-scan posture and freshness.', icon: ActivitySquare },
+            { href: '/dashboard/analytics', label: 'Analytics', description: 'Measure persisted workspace activity by period.', icon: BarChart3 },
+            { href: '/dashboard/security', label: 'Security center', description: 'Inspect redacted audit evidence and filters.', icon: ShieldAlert },
+            { href: '/dashboard/usage', label: 'Usage and entitlements', description: 'Review measured limits without billing activation.', icon: Gauge },
+            { href: '/dashboard/notifications', label: 'Notifications', description: 'Record and inspect no-delivery organization previews.', icon: Bell },
+          ].map(({ href, label, description, icon: Icon }) => <Link key={href} href={href} className="group rounded-2xl border border-[#E8E8E5] bg-[#F6F6F4] p-4 transition-colors hover:border-purple-300 hover:bg-purple-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-700"><div className="flex items-center justify-between gap-3"><Icon className="h-4 w-4 text-purple-700" aria-hidden="true" /><ArrowUpRight className="h-3.5 w-3.5 text-[#686868] transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" aria-hidden="true" /></div><h3 className="mt-3 text-sm font-semibold text-[#111111]">{label}</h3><p className="mt-1 text-[11px] leading-relaxed text-[#686868]">{description}</p></Link>)}
+        </div>
+      </section>
 
       <div className="rounded-[24px] border border-[#E8E8E5] bg-white p-6 shadow-xs">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
