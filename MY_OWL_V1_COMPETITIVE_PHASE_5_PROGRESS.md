@@ -25,5 +25,6 @@
 - Added dashboard entry points and navigation for measured analytics and the redacted security center, including honest loading/unavailable states and CSV export access.
 - Production web build passed after dashboard integration; Next generated 95 static pages and discovered the new campaign, workflow, analytics, risk, security and notification-preview routes.
 - Campaign creation now validates an optional owner against the same workspace membership boundary before writing coordination records.
+- Repository-wide Vitest regression passed: 231 files passed, 3 skipped; 1,753 tests passed, 16 skipped and 19 todo. No regression failures were observed after the Phase 5 dashboard and campaign-scope changes.
 
 COMP-33, COMP-34, COMP-36, COMP-38, COMP-40 and COMP-41 remain partial because customer-facing routes/dashboard integration and independently verified PostgreSQL/staging evidence are not complete. COMP-35 and COMP-37 have local service/parser foundations but still require route integration and broader acceptance coverage. Production remains NO-GO.

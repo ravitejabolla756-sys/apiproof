@@ -29,3 +29,13 @@ PostgreSQL and Docker runtime results require independently verified disposable 
 | Complete named Phase 5 test set | PASS — 4 files, 15 tests |
 
 The two Vitest runs total 54 passing tests. External PostgreSQL, browser and live-provider checks were not claimed as local passes.
+
+## Repository-wide regression evidence
+
+| Check | Result |
+| --- | --- |
+| `pnpm exec vitest run --reporter=dot` | PASS — 231 test files passed, 3 skipped |
+| Repository-wide Vitest tests | PASS — 1,753 passed, 16 skipped, 19 todo (1,788 total) |
+| Duration | 1,026.76 seconds |
+
+The repository-wide run completed without failures. The skipped and todo tests remain explicit evidence gaps rather than passing acceptance claims; PostgreSQL, browser, staging and live-provider verification remain external gates.
