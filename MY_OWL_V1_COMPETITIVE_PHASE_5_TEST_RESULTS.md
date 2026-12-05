@@ -61,6 +61,10 @@ PostgreSQL and Docker runtime results require independently verified disposable 
 | Finding workflow controls web typecheck/lint | PASS |
 | Expanded Phase 5 regression after finding workflow controls | PASS — 6 files, 21 tests |
 | Web production build after finding workflow controls | PASS — 98 static pages generated; dynamic finding detail route compiled; existing Next ESLint advisory only |
+| Bulk finding workflow route typecheck/lint | PASS |
+| Focused campaign/workflow contract tests after bulk route | PASS — 1 file, 4 tests |
+| Expanded Phase 5 regression after bulk route | PASS — 6 files, 22 tests |
+| Web production build after bulk route | PASS — 99 static pages generated; `/api/findings/workflow` compiled; existing Next ESLint advisory only |
 
 The two Vitest runs total 54 passing tests. External PostgreSQL, browser and live-provider checks were not claimed as local passes.
 
