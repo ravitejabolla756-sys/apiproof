@@ -18,9 +18,14 @@
 - Data governance fixtures: 5/5 passed; workspace role matrix now includes the auditor export capability.
 - COMP-45 private-runner foundations are locally implemented in a pure state machine: workspace/repository/source/operation/runner/expiry binding, registry digest validation, bounded leases, heartbeats, acknowledgements, cancellation, revocation and expiry. No runner is registered and no customer code executes.
 - Private-runner fixtures: 5/5 passed.
+- COMP-46 operational reliability contracts are locally implemented: production scheduler readiness is unavailable unless HTTPS application URL and a sufficiently strong worker secret are present; retry categories are bounded; idempotency and correlation identifiers are deterministic in shape. Focused fixtures: 3/3 passed.
+- COMP-47 performance contract measures actual local operation samples and reports p50/p95/p99 latency, throughput, cache-hit rate and whether the configured resource limit stopped the run. It does not claim production capacity. Focused fixture: included in 3/3 operational contract tests.
+- COMP-48 recovery rehearsal contract requires disposable backup, restore, rollback, health, tenant-isolation and worker-recovery evidence. No database or backup service was accessed. Incomplete evidence is rejected.
+- COMP-49 integration contract requires tenant-scoped evidence for dashboard, CLI, MCP, VS Code, API, private runner and export surfaces and rejects live writes. Focused fixture: included in 3/3 operational contract tests.
+- Phase 6 operational contract suite: 1 file, 3 tests passed. Targeted ESLint and web TypeScript passed.
 
 No push, deployment, production access, live GitHub write, billing activation, external notification or customer-source transmission occurred.
 
 ## Next
 
-Continue with COMP-46 operational reliability contracts and the scheduler configuration failure investigation. Keep live SSO/SAML, source export, external processing and runner execution disabled until approval.
+COMP-42 through COMP-49 local implementation is complete for this checkpoint. Continue with externally approved staging/runtime evidence only; keep live SSO/SAML, source export, external processing, runner execution, customer writes and billing disabled.

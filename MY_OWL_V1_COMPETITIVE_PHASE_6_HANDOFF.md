@@ -11,4 +11,8 @@
 - COMP-44 is locally implemented in `apps/web/src/lib/server/data-governance.ts`; source handling is private by default, exports are tenant/role constrained, redaction is bounded, and disconnect/retention plans preserve evidence. No destructive path was added.
 - Continue with COMP-45 private-runner registration and lease contracts.
 - COMP-45 is locally implemented in `apps/web/src/lib/server/private-runner.ts`; it is persistence-agnostic and fail-closed, with no arbitrary customer-code execution or production-secret access.
-- Continue with COMP-46 operational reliability and scheduler failure analysis.
+- COMP-46 is locally implemented in `apps/web/src/lib/server/operational-reliability.ts`; missing scheduler configuration is explicitly unavailable, retries are bounded and failures are classified without exposing error text. Focused fixtures: 3/3.
+- COMP-47 is locally implemented in `apps/web/src/lib/server/performance-benchmark.ts`; benchmark output is measurement-based and explicitly bounded, with no production capacity claim.
+- COMP-48 is locally implemented in `apps/web/src/lib/server/recovery-rehearsal.ts`; the plan is disposable-only and incomplete evidence cannot pass.
+- COMP-49 is locally implemented in `apps/web/src/lib/server/phase6-integration.ts`; all seven integration surfaces must be tenant-scoped and live writes are rejected.
+- COMP-50 evidence documents remain local-only. Production is NO-GO pending disposable staging, PostgreSQL/RLS/grant proof, migration reconciliation, hosted integrated CI, browser/accessibility acceptance, GitHub/OAuth verification, backup/restore/rollback, monitoring, legal/provider/billing approvals and explicit release authorization.

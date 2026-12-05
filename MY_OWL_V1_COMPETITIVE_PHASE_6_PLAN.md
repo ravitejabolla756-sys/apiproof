@@ -8,11 +8,11 @@ Phase 6 is the final feature-development phase. It starts from Phase 5 commit `a
 | COMP-43 Enterprise authentication/SSO | LOCAL_IMPLEMENTED / EXTERNAL_ACCEPTANCE_OPEN | Safe OIDC discovery/config, PKCE/state/nonce, claims, verified-domain and explicit-linking contracts are covered by fixtures. No live provider or SAML runtime is enabled. |
 | COMP-44 Data governance/privacy | LOCAL_IMPLEMENTED / EXTERNAL_ACCEPTANCE_OPEN | Private-by-default source handling, explicit external-processing approval, bounded redaction, same-tenant export authorization, disconnect planning and retention/legal-hold decisions are locally tested. Destructive execution and legal policy approval remain disabled. |
 | COMP-45 Private runners | LOCAL_IMPLEMENTED / EXTERNAL_ACCEPTANCE_OPEN | Scoped runner registration, digest/capability validation, exact-source jobs, lease/heartbeat/ack/cancel/revoke/expire transitions and forged-result rejection are locally tested. Runtime registration/execution remains disabled. |
-| COMP-46 Operational reliability | NOT_STARTED | Reliability contracts and scheduler failure investigation required. |
-| COMP-47 Performance/scalability | NOT_STARTED | Reproducible synthetic benchmarks required. |
-| COMP-48 Backup/recovery | NOT_STARTED | Disposable-only rehearsal contracts required; PostgreSQL/Docker may remain external. |
-| COMP-49 Six-phase integration | NOT_STARTED | Representative synthetic workflow and contract reconciliation required. |
-| COMP-50 Final release acceptance | NOT_STARTED | Deduplicated inventory and final GO/NO-GO evidence required. |
+| COMP-46 Operational reliability | LOCAL_IMPLEMENTED / EXTERNAL_ACCEPTANCE_OPEN | Bounded scheduler readiness, error classification, retry, idempotency and correlation contracts are tested. Hosted scheduler/monitoring evidence remains external. |
+| COMP-47 Performance/scalability | LOCAL_IMPLEMENTED / MEASUREMENT_OPEN | Synthetic benchmark contract reports measured latency, throughput, cache rate and resource-limit status. Production capacity targets remain unmeasured. |
+| COMP-48 Backup/recovery | LOCAL_IMPLEMENTED / EXTERNAL_ACCEPTANCE_OPEN | Disposable-only rehearsal plan/evidence gate is implemented. No database was accessed; backup/restore evidence remains required. |
+| COMP-49 Six-phase integration | LOCAL_IMPLEMENTED / EXTERNAL_ACCEPTANCE_OPEN | Dashboard, CLI, MCP, VS Code, API, private-runner and export surface contract gate is implemented. Live end-to-end acceptance remains external. |
+| COMP-50 Final release acceptance | DOCUMENTED / NO-GO | Inventory, blocker register, staging acceptance plan and release checkpoint are updated from local evidence. |
 
 ## COMP-42 permission matrix
 

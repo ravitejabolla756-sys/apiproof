@@ -17,3 +17,18 @@
 | Hosted/browser acceptance | NOT_RUN — no deployment or external write authorized |
 
 Historical results from earlier phases are not combined with this checkpoint.
+
+## COMP-46 through COMP-49
+
+| Check | Result |
+| --- | --- |
+| `tests/operational-reliability.test.ts` | PASS — 1 file, 3 tests |
+| `tests/phase6-operational-contracts.test.ts` | PASS — 1 file, 3 tests |
+| Targeted ESLint for Phase 6 server contracts | PASS |
+| Web TypeScript (`tsc --noEmit --incremental false`) | PASS |
+| Scheduler readiness | LOCALLY_FAILS_CLOSED — missing/unsafe config is unavailable; no schedule was activated |
+| Performance evidence | LOCAL_SYNTHETIC_ONLY — measured contract behavior, no production capacity claim |
+| Backup/restore/rollback | BLOCKED_EXTERNAL — no approved disposable database or backup service was accessed |
+| Six-surface integration | LOCAL_CONTRACT_ONLY — live dashboard/CLI/MCP/VS Code/API/private-runner/export journey not executed |
+
+No push, deployment, production database access, live GitHub write, billing activation, notification send or customer-source external processing occurred.
