@@ -7,7 +7,7 @@
 
 ## Verified local implementation checkpoint
 
-- Current local checkpoint before this documentation commit: `c29bdc43a26511ff4226ab675fb9203c23828797` on `codex/v1-competitive-phase-5`; worktree clean.
+- Current local checkpoint before this documentation commit: `c0b126e52741cfde1519097cdabce14d924df522` on `codex/v1-competitive-phase-5`; worktree clean.
 
 - Added additive SQLite foundations for campaigns, finding workflow events, organization notification previews and keyed workspace usage events. No production migration ID was added and no PostgreSQL schema was installed.
 - Added exact-SHA and complete-scan evidence checks, bounded CODEOWNERS parsing with last-match precedence, and coordinated finding workflow state with optimistic revisions, assignment, suppression and audit events.
@@ -32,5 +32,6 @@
 - Added a read-only `/dashboard/risk` surface for the existing organization risk endpoint. It preserves explicit COMPLETE/INCOMPLETE/UNAVAILABLE coverage and stale-scan signaling instead of presenting partial evidence as a complete posture.
 - Added tenant-authorized GET history for organization notification previews with optional repository filtering and bounded results. Stored decisions are read-only previews; no delivery job or external provider call is created.
 - Added the read-only `/dashboard/campaigns/[id]` detail journey, showing exact baseline SHA, repository progress and verification state from the existing authorized campaign endpoint.
+- Added bounded security-center action filters and duplicate-parameter rejection through the existing redacted audit boundary. Route regression covers unauthenticated denial, malformed filters and tenant-scoped filtered results.
 
 COMP-33, COMP-34, COMP-36, COMP-38, COMP-40 and COMP-41 remain partial because customer-facing routes/dashboard integration and independently verified PostgreSQL/staging evidence are not complete. COMP-35 and COMP-37 have local service/parser foundations but still require route integration and broader acceptance coverage. Production remains NO-GO.

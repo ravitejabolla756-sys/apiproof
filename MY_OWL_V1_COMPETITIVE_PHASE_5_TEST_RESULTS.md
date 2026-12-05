@@ -24,6 +24,7 @@ PostgreSQL and Docker runtime results require independently verified disposable 
 | Organization risk route coverage semantics | PASS — typechecked; runtime fixture coverage still pending |
 | Organization analytics period/CSV contract | PASS — 1 file, 2 tests |
 | Security-center route typecheck/lint | PASS |
+| Security-center filter route regression | PASS — 1 file, 3 tests |
 | Campaign lifecycle route/service typecheck/lint | PASS |
 | Analytics/security dashboard typecheck/lint | PASS |
 | `pnpm --filter @apiproof/web build` after dashboard integration | PASS — 97 static pages generated, including `/dashboard/campaigns` and `/dashboard/risk`; existing Next ESLint advisory only |
