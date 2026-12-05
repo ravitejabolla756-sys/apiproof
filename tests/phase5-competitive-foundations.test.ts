@@ -123,5 +123,8 @@ describe('Phase 5 competitive foundations', () => {
     const response = await operationsGet(new Request('https://apiproof.test/api/workspace/operations', { headers: { cookie: `apiproof_session=${createSession(user.id).id}` } }));
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({ workspaceId: workspace.id, risk: { openFindings: 1 }, notifications: { delivery: 'disabled' } });
+    const otherUser = await createUserAsync('phase5-operations-other@apiproof.test', 'Pass123!#$', 'Phase 5 Other Operations');
+    const denied = await operationsGet(new Request(`https://apiproof.test/api/workspace/operations?workspaceId=${encodeURIComponent(workspace.id)}`, { headers: { cookie: `apiproof_session=${createSession(otherUser.id).id}` } }));
+    expect(denied.status).toBe(404);
   });
 });

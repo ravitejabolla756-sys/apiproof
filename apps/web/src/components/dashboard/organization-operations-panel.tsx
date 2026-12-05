@@ -13,7 +13,15 @@ type Operations = {
 function isOperations(value: unknown): value is Operations {
   if (!value || typeof value !== 'object') return false;
   const candidate = value as Partial<Operations>;
-  return Boolean(candidate.evidence && candidate.risk && candidate.campaigns && candidate.notifications && candidate.audit);
+  const risk = candidate.risk;
+  const campaigns = candidate.campaigns;
+  const notifications = candidate.notifications;
+  const audit = candidate.audit;
+  return typeof candidate.evidence?.status === 'string'
+    && typeof risk?.status === 'string' && [risk.activeRepositories, risk.completedRepositories, risk.openFindings, risk.criticalFindings].every((item) => typeof item === 'number' && Number.isFinite(item) && item >= 0)
+    && typeof campaigns?.status === 'string' && typeof campaigns.total === 'number' && Number.isFinite(campaigns.total) && campaigns.total >= 0
+    && typeof notifications?.status === 'string' && typeof notifications.previewRecords === 'number' && Number.isFinite(notifications.previewRecords) && notifications.previewRecords >= 0 && notifications.delivery === 'disabled'
+    && typeof audit?.status === 'string' && typeof audit.recentEvents === 'number' && Number.isFinite(audit.recentEvents) && audit.recentEvents >= 0 && audit.redacted === true;
 }
 
 export function OrganizationOperationsPanel() {
