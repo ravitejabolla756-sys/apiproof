@@ -1,7 +1,7 @@
 # MY OWL V1 Competitive Phase 5 Handoff
 
 - Branch `codex/v1-competitive-phase-5`
-- Latest implementation checkpoint `06b3d038f47b15f440ac56c3f35bf4fafb6dcac6`; this documentation update creates the next local checkpoint.
+- Latest implementation checkpoint `722260ccf12f46ae14939ee58e60677f3bfacd4e`; this documentation update creates the next local checkpoint.
 - Starting commit `8c1f4f885c1dff77d2b6bacbe949574d2b3a36c5`
 - Status in progress. See the progress file for verified implementation checkpoints.
 - Local checkpoint: focused regression 54/54 PASS, full TypeScript PASS, Phase 5 ESLint PASS, and web production build PASS.
@@ -10,7 +10,7 @@
 - Organization notification preview POST is locally integrated with tenant authorization and durable decision records; delivery and digest execution remain intentionally disabled.
 - Organization notification preview GET history is locally integrated with the same tenant and audit-read boundary; it is bounded and read-only.
 - Finding workflow GET/PATCH is locally integrated with authenticated access, CSRF, optimistic concurrency and service-level authorization; PostgreSQL schema/RLS and full finding fixture acceptance remain open.
-- Organization risk GET is locally integrated with tenant context and completed-scan evidence/freshness reporting; filters, historical analytics and browser acceptance remain open.
+- Organization risk GET is locally integrated with tenant context, completed-scan evidence/freshness reporting, validated severity/status/provider/repository filters and bounded finding drill-down; historical analytics and browser acceptance remain open.
 - Organization analytics GET/CSV is locally integrated with bounded date filters and persisted-record counts; runtime fixture, export authorization and dashboard acceptance remain open.
 - Security-center GET is locally integrated with redacted audit evidence, filter bounds and tenant authorization; dedicated runtime coverage and dashboard acceptance remain open.
 - Campaign lifecycle PATCH is locally integrated with versioned/idempotent transitions; external worker execution, GitHub writes, Draft PR creation and PostgreSQL verification remain gated.
@@ -35,6 +35,7 @@
 - Security-center filtering now includes `notification.*` policy audit events with the existing tenant-scoped redaction boundary.
 - Notifications dashboard now exposes the organization preview-policy controls with owner/admin editing and member read-only visibility; external delivery remains disabled.
 - Proposal creation and verification-job enqueue/retry now record stable, idempotent extended usage metrics inside the tenant transaction; no paid checkout or live billing provider is used.
+- The risk dashboard now exposes the authorized risk filters, coverage/staleness evidence and bounded links to finding review; it remains read-only and does not trigger external actions.
 - Complete named Phase 5 tests pass 15/15; owner authorization is enforced in campaign creation.
 - Repository-wide Vitest regression passes 231/234 files and 1,753/1,788 tests, with 3 files skipped, 16 tests skipped and 19 todo; this does not replace external PostgreSQL, staging or live-provider acceptance.
 - Production remains NO-GO. The approved migration baseline for IDs 024–027, trusted PostgreSQL per-job worker context, disposable PostgreSQL and Docker acceptance, recipe completeness in production, live GitHub/OAuth, staging and production approval remain open.

@@ -81,8 +81,12 @@ PostgreSQL and Docker runtime results require independently verified disposable 
 | Extended usage metering regression | PASS — billing foundation 11 tests; migration/verification targeted suite 62 tests |
 | Expanded Phase 5 regression after extended metering | PASS — 6 files, 24 tests |
 | Web production build after extended metering | PASS — 100 static pages generated; existing Next ESLint advisory only |
+| Risk filter fixture regression | PASS — 5 tests in the Phase 5 foundations file |
+| Expanded Phase 5 regression after filtered risk API | PASS — 6 files, 25 tests |
+| Risk dashboard typecheck/lint | PASS |
+| Web production build after filtered risk dashboard | PASS — 100 static pages generated; `/dashboard/risk` compiled; existing Next ESLint advisory only |
 
-The two Vitest runs total 54 passing tests. External PostgreSQL, browser and live-provider checks were not claimed as local passes.
+The latest focused Phase 5 run passed 25 tests across 6 files. External PostgreSQL, browser and live-provider checks were not claimed as local passes.
 
 ## Repository-wide regression evidence
 
