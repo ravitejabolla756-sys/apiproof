@@ -97,6 +97,8 @@ PostgreSQL and Docker runtime results require independently verified disposable 
 | Web production build after notification digest | PASS — 100 static pages generated; `/api/workspace/notifications/preview` compiled; existing Next ESLint advisory only |
 | Security-center bounded search regression | PASS — 5 focused tests, including wildcard rejection and authenticated search |
 | Security-center search typecheck and lint | PASS |
+| Expanded Phase 5 regression after security search | PASS — 6 files, 27 tests |
+| Web production build after security search | PASS — 100 static pages generated; `/dashboard/security` compiled; existing Next ESLint advisory only |
 
 The latest focused Phase 5 run passed 25 tests across 6 files. External PostgreSQL, browser and live-provider checks were not claimed as local passes.
 
