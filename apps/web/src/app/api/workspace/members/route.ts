@@ -10,6 +10,7 @@ import {
 } from '@/lib/server/organization-integration-contract.js';
 import { assertCsrfProtection, badRequestResponse, forbiddenCsrfResponse, validateSafeId } from '@/lib/server/validation.js';
 import { verifiedUserRouteFailure } from '@/lib/server/verified-user-route.js';
+import { isWorkspaceRole } from '@/lib/server/workspace-policy.js';
 
 const noStore = { 'Cache-Control': 'private, no-store, max-age=0' };
 
@@ -37,7 +38,7 @@ export async function PATCH(request: Request): Promise<Response> {
     const userValidation = validateSafeId(body.userId, 'userId');
     if (!workspaceValidation.valid || !workspaceValidation.data) return badRequestResponse(workspaceValidation.error || 'A valid workspaceId is required.');
     if (!userValidation.valid || !userValidation.data) return badRequestResponse(userValidation.error || 'A valid userId is required.');
-    if (body.role !== 'owner' && body.role !== 'admin' && body.role !== 'member') return badRequestResponse('A valid role is required.');
+    if (!isWorkspaceRole(body.role)) return badRequestResponse('A valid role is required.');
     const workspace = await resolveWorkspaceForRequest(request, user.id, workspaceValidation.data);
     return NextResponse.json({ members: await updateMemberRole(user.id, workspace.id, userValidation.data, body.role) }, { headers: PRIVATE_NO_STORE_HEADERS });
   } catch (error) {

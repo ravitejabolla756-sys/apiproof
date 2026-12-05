@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { getDatabase, type DatabaseAdapter } from './db/index.js';
 import { withPostgresTenantContext } from './db/postgres-tenant-context.js';
 import { revokeWorkspaceMember } from './member-revocation.js';
-import { assertWorkspaceCapability, normalizeWorkspaceRole, type WorkspaceCapability } from './workspace-policy.js';
+import { assertWorkspaceCapability, normalizeWorkspaceRole, workspaceRoleCanAssign, type WorkspaceCapability } from './workspace-policy.js';
 import { requireWorkspaceCapability, requireWorkspaceMember, type WorkspaceRole, type WorkspaceWithRole } from './workspace-service.js';
 
 const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -205,11 +205,11 @@ export async function listOrganizationMembers(userId: string, workspaceId: strin
 
 export async function updateMemberRole(userId: string, workspaceId: string, targetUserId: string, role: WorkspaceRole): Promise<OrganizationMember[]> {
   const actor = await requireWorkspaceCapability(userId, workspaceId, 'workspace:manage_members');
-  if (actor.role !== 'owner' && role === 'owner') throw new Error('WORKSPACE_CAPABILITY_DENIED');
+  if (!workspaceRoleCanAssign(actor.role, role)) throw new Error('WORKSPACE_CAPABILITY_DENIED');
   const db = getDatabase();
   await db.transaction(async (tx) => {
     const transactionRole = await requireWorkspaceCapabilityInTransaction(tx, userId, workspaceId, 'workspace:manage_members');
-    if (transactionRole !== 'owner' && role === 'owner') throw new Error('WORKSPACE_CAPABILITY_DENIED');
+    if (!workspaceRoleCanAssign(transactionRole, role)) throw new Error('WORKSPACE_CAPABILITY_DENIED');
     const member = await tx.queryOne<{ id: string; user_id: string; role: WorkspaceRole }>('SELECT id, user_id, role FROM workspace_members WHERE user_id = ? AND workspace_id = ?', [targetUserId, workspaceId]);
     if (!member) throw new OrganizationServiceError('Workspace member not found.', 'MEMBER_NOT_FOUND');
     const update = await tx.execute(

@@ -1,4 +1,6 @@
-export type FindingSuppressionActor = { userId: string; role: 'owner' | 'admin' | 'member' };
+import { workspaceRoleCan, type WorkspaceRole } from './workspace-policy.js';
+
+export type FindingSuppressionActor = { userId: string; role: WorkspaceRole };
 
 export type FindingSuppressionDecision = {
   allowed: boolean;
@@ -18,7 +20,7 @@ export function evaluateFindingSuppression(input: {
   now?: Date;
 }): FindingSuppressionDecision {
   if (input.findingWorkspaceId !== input.requestedWorkspaceId) return { allowed: false, code: 'WORKSPACE_MISMATCH' };
-  if (input.actor.role !== 'owner' && input.actor.role !== 'admin') return { allowed: false, code: 'ACTOR_NOT_AUTHORIZED' };
+  if (!workspaceRoleCan(input.actor.role, 'finding:suppress')) return { allowed: false, code: 'ACTOR_NOT_AUTHORIZED' };
   if (input.reason.trim().length < 10) return { allowed: false, code: 'REASON_REQUIRED' };
   if (input.expiresAt) {
     const expiry = Date.parse(input.expiresAt);

@@ -12,6 +12,11 @@ describe('workspace role capability policy', () => {
   it('accepts only the reviewed role vocabulary and fails closed for unknown values', () => {
     expect(normalizeWorkspaceRole('owner')).toBe('owner');
     expect(normalizeWorkspaceRole('admin')).toBe('admin');
+    expect(normalizeWorkspaceRole('engineering_manager')).toBe('engineering_manager');
+    expect(normalizeWorkspaceRole('developer')).toBe('developer');
+    expect(normalizeWorkspaceRole('security_reviewer')).toBe('security_reviewer');
+    expect(normalizeWorkspaceRole('billing_admin')).toBe('billing_admin');
+    expect(normalizeWorkspaceRole('auditor')).toBe('auditor');
     expect(normalizeWorkspaceRole('member')).toBe('member');
     expect(() => normalizeWorkspaceRole('viewer')).toThrow('WORKSPACE_ROLE_INVALID');
     expect(workspaceRoleCan('viewer', 'workspace:read')).toBe(false);
@@ -26,6 +31,8 @@ describe('workspace role capability policy', () => {
     expect(workspaceRoleCan('admin', 'workspace:manage_members')).toBe(true);
     expect(workspaceRoleCan('admin', 'workspace:delete')).toBe(false);
     expect(workspaceRoleCan('admin', 'billing:manage')).toBe(false);
+    expect(workspaceRoleCan('billing_admin', 'billing:manage')).toBe(true);
+    expect(workspaceRoleCan('billing_admin', 'github:publish')).toBe(false);
   });
 
   it('keeps members scoped to ordinary workspace operations', () => {
@@ -47,8 +54,27 @@ describe('workspace role capability policy', () => {
         'repository:write',
         'integration:manage',
         'provider_rules:review',
+        'provider:configure',
+        'compatibility:manage',
+        'finding:assign',
+        'finding:suppress',
+        'migration:campaign',
+        'migration:approve',
+        'verification:execute',
+        'github:publish',
+        'api_credentials:manage',
         'audit:read',
       ]),
+      engineering_manager: new Set([
+        'workspace:read', 'repository:read', 'repository:write', 'integration:manage',
+        'provider_rules:review', 'provider:configure', 'compatibility:manage',
+        'finding:assign', 'finding:suppress', 'migration:campaign', 'migration:approve',
+        'verification:execute', 'github:publish', 'audit:read',
+      ]),
+      developer: new Set(['workspace:read', 'repository:read', 'repository:write', 'integration:manage', 'migration:campaign', 'verification:execute']),
+      security_reviewer: new Set(['workspace:read', 'repository:read', 'provider_rules:review', 'compatibility:manage', 'finding:assign', 'finding:suppress', 'verification:execute', 'audit:read']),
+      billing_admin: new Set(['workspace:read', 'billing:manage', 'audit:read']),
+      auditor: new Set(['workspace:read', 'repository:read', 'audit:read']),
       member: new Set([
         'workspace:read',
         'repository:read',

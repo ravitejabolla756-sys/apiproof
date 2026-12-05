@@ -1,0 +1,25 @@
+# MY OWL V1 Competitive Phase 6 Plan
+
+Phase 6 is the final feature-development phase. It starts from Phase 5 commit `a97de8dcca2ca704835de922cffa33d0a4fcb3be` on isolated branch `codex/v1-competitive-phase-6`.
+
+| Task | Status | Evidence boundary |
+| --- | --- | --- |
+| COMP-42 Enterprise RBAC | LOCAL_IMPLEMENTED | Central role/capability policy, assignment constraints and negative tests are implemented. Hosted PostgreSQL/RLS acceptance remains external. |
+| COMP-43 Enterprise authentication/SSO | NOT_STARTED | Safe OIDC contracts and fixtures required; no live provider enablement. |
+| COMP-44 Data governance/privacy | NOT_STARTED | Retention, export, redaction and deletion boundaries required. |
+| COMP-45 Private runners | NOT_STARTED | Registration, lease and result contracts required; execution remains disabled. |
+| COMP-46 Operational reliability | NOT_STARTED | Reliability contracts and scheduler failure investigation required. |
+| COMP-47 Performance/scalability | NOT_STARTED | Reproducible synthetic benchmarks required. |
+| COMP-48 Backup/recovery | NOT_STARTED | Disposable-only rehearsal contracts required; PostgreSQL/Docker may remain external. |
+| COMP-49 Six-phase integration | NOT_STARTED | Representative synthetic workflow and contract reconciliation required. |
+| COMP-50 Final release acceptance | NOT_STARTED | Deduplicated inventory and final GO/NO-GO evidence required. |
+
+## COMP-42 permission matrix
+
+`owner` has the complete capability set. `admin` has organization administration and operational capabilities but not workspace deletion or billing. `engineering_manager` can manage engineering analysis, compatibility, migration approval and publication. `developer` can read/write repositories, create campaigns and execute verification. `security_reviewer` can review compatibility, assign/suppress findings and read audit evidence. `billing_admin` can manage billing only. `auditor` is read-only for workspace/repository/audit evidence. Legacy `member` retains its pre-enterprise capabilities.
+
+The server derives the effective role from current workspace membership. Elevated roles can only be granted by an owner; delegated admins can grant developer, legacy member or auditor roles. Revocation remains execution-time membership validation through the existing member-revocation boundary.
+
+## External gates carried forward
+
+PostgreSQL migration/RLS/grants, trusted worker identity, sandbox runtime, staging OAuth/GitHub, hosted CI for the integrated candidate, browser/accessibility acceptance, backup/restore, monitoring, provider/legal/billing approvals and production authorization remain open. Production stays NO-GO.

@@ -8,6 +8,7 @@ import {
   requireWorkspaceCapability,
   requireWorkspaceMember,
 } from '../apps/web/src/lib/server/workspace-service.js';
+import { updateMemberRole } from '../apps/web/src/lib/server/organization-service.js';
 
 const TEST_DB_PATH = path.resolve('.tmp/test-workspace-policy-integration.db');
 
@@ -74,6 +75,31 @@ describe('ORG-05 — workspace policy integration boundaries', () => {
     await expect(requireWorkspaceCapability(admin.id, workspace.id, 'workspace:manage_settings')).resolves.toMatchObject({ role: 'admin' });
     await expect(requireWorkspaceCapability(admin.id, workspace.id, 'billing:manage')).rejects.toThrow('WORKSPACE_CAPABILITY_DENIED');
     await expect(requireWorkspaceCapability(admin.id, workspace.id, 'workspace:delete')).rejects.toThrow('WORKSPACE_CAPABILITY_DENIED');
+  });
+
+  it('prevents delegated admins from granting elevated enterprise roles', async () => {
+    const owner = createUser('org-policy-role-owner@example.com', 'Pass1234!', 'Role Owner');
+    const admin = createUser('org-policy-role-admin@example.com', 'Pass1234!', 'Role Admin');
+    const developer = createUser('org-policy-role-developer@example.com', 'Pass1234!', 'Role Developer');
+    const billing = createUser('org-policy-role-billing@example.com', 'Pass1234!', 'Role Billing');
+    const workspace = await getDefaultWorkspaceForUser(owner.id);
+    const now = new Date().toISOString();
+    for (const [id, userId] of [['org_policy_role_admin', admin.id], ['org_policy_role_developer', developer.id], ['org_policy_role_billing', billing.id]]) {
+      await getDatabase().execute(
+        'INSERT INTO workspace_members (id, workspace_id, user_id, role, created_at) VALUES (?, ?, ?, \'member\', ?)',
+        [id, workspace.id, userId, now],
+      );
+    }
+
+    await updateMemberRole(owner.id, workspace.id, admin.id, 'admin');
+    await expect(updateMemberRole(owner.id, workspace.id, developer.id, 'engineering_manager')).resolves.toEqual(expect.arrayContaining([
+      expect.objectContaining({ userId: developer.id, role: 'engineering_manager' }),
+    ]));
+    await expect(updateMemberRole(admin.id, workspace.id, billing.id, 'billing_admin'))
+      .rejects.toThrow('WORKSPACE_CAPABILITY_DENIED');
+    await expect(updateMemberRole(admin.id, workspace.id, billing.id, 'developer')).resolves.toEqual(expect.arrayContaining([
+      expect.objectContaining({ userId: billing.id, role: 'developer' }),
+    ]));
   });
 
   it('rejects a user with no membership even when the workspace exists', async () => {
