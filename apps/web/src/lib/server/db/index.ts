@@ -17,6 +17,7 @@ import { SQLITE_CAMPAIGN_SCHEMA } from '../campaigns/schema.js';
 import { SQLITE_FINDING_WORKFLOW_SCHEMA } from '../finding-workflow/schema.js';
 import { SQLITE_ORGANIZATION_NOTIFICATION_SCHEMA } from '../organization-notifications/schema.js';
 import { SQLITE_WORKSPACE_USAGE_EVENTS_SCHEMA } from '../billing/usage-events-schema.js';
+import { SQLITE_REPOSITORY_OWNERSHIP_SCHEMA } from '../ownership/schema.js';
 import { skipDefaultSeed } from './seed-policy.js';
 
 export * from './types.js';
@@ -157,6 +158,7 @@ export function initDatabase(dbPath?: string): DatabaseSync {
   db.exec(SQLITE_FINDING_WORKFLOW_SCHEMA);
   db.exec(SQLITE_ORGANIZATION_NOTIFICATION_SCHEMA);
   db.exec(SQLITE_WORKSPACE_USAGE_EVENTS_SCHEMA);
+  db.exec(SQLITE_REPOSITORY_OWNERSHIP_SCHEMA);
   initializeEmailVerificationSqlite(db);
   initializeSlackReliabilitySqlite(db);
 
