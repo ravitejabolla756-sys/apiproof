@@ -33,6 +33,8 @@ PostgreSQL and Docker runtime results require independently verified disposable 
 
 | Campaign list/dashboard regression after final integration | PASS — 4 files, 15 tests |
 | Campaign detail route build | PASS — dynamic `/dashboard/campaigns/[id]` route compiled successfully |
+| Notification preview dashboard typecheck/lint | PASS |
+| Web production build after notification preview dashboard | PASS — 98 static pages generated; existing Next ESLint advisory only |
 
 The two Vitest runs total 54 passing tests. External PostgreSQL, browser and live-provider checks were not claimed as local passes.
 
