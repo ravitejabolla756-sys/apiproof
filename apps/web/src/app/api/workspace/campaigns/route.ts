@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { extractSessionId, getCurrentUser } from '@/lib/server/auth.js';
 import { CampaignError, campaignId, parseCampaignCreation, parseCampaignTransition } from '@/lib/server/campaigns/contract.js';
-import { createCampaign, getCampaignDetail, transitionCampaign } from '@/lib/server/campaigns/service.js';
+import { createCampaign, getCampaignDetail, listCampaigns, transitionCampaign } from '@/lib/server/campaigns/service.js';
 import { organizationErrorResponse, PRIVATE_NO_STORE_HEADERS, resolveWorkspaceForRequest } from '@/lib/server/organization-route.js';
 import { assertCsrfProtection, forbiddenCsrfResponse } from '@/lib/server/validation.js';
 
@@ -14,10 +14,11 @@ export async function GET(req: Request) {
   const user = await getCurrentUser(req);
   if (!user) return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401, headers: PRIVATE_NO_STORE_HEADERS });
   try {
-    const id = campaignId(new URL(req.url).searchParams.get('id'), 'id');
     const workspace = await resolveWorkspaceForRequest(req, user.id);
     const sessionId = extractSessionId(req);
-    return NextResponse.json(await getCampaignDetail(id, { workspaceId: workspace.id, actorUserId: user.id, ...(sessionId ? { sessionId } : {}) }), { headers: PRIVATE_NO_STORE_HEADERS });
+    const actor = { workspaceId: workspace.id, actorUserId: user.id, ...(sessionId ? { sessionId } : {}) };
+    const id = new URL(req.url).searchParams.get('id');
+    return NextResponse.json(id ? await getCampaignDetail(campaignId(id, 'id'), actor) : { campaigns: await listCampaigns(actor) }, { headers: PRIVATE_NO_STORE_HEADERS });
   } catch (error) {
     return campaignErrorResponse(error);
   }

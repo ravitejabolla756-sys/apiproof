@@ -93,6 +93,18 @@ export async function getCampaignDetail(id: string, actor: CampaignActor, db: Da
   });
 }
 
+export async function listCampaigns(actor: CampaignActor, db: DatabaseAdapter = getDatabase()): Promise<CampaignSummary[]> {
+  return withCampaignAccess(db, actor, async (tx) => {
+    const rows = await tx.query<Record<string, unknown>>(`
+      SELECT * FROM workspace_campaigns
+      WHERE workspace_id = ?
+      ORDER BY updated_at DESC, id DESC
+      LIMIT 20
+    `, [actor.workspaceId]);
+    return rows.map(mapSummary);
+  });
+}
+
 export async function createCampaign(input: CampaignCreation, actor: CampaignActor, idempotencyKey: string, db: DatabaseAdapter = getDatabase()): Promise<CampaignDetail> {
   if (!/^[A-Za-z0-9_.-]{1,128}$/.test(idempotencyKey)) throw new CampaignError(400, 'CAMPAIGN_INVALID_REQUEST', 'A valid idempotency key is required.');
   const requestDigest = campaignDigest({ input, workspaceId: actor.workspaceId, actorUserId: actor.actorUserId });
