@@ -50,7 +50,7 @@ describe('Phase 5 security-center route filters', () => {
       headers: { cookie: `apiproof_session=${session.id}` },
     }));
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toMatchObject({ events: [{ action: 'auth.login' }], actionCounts: { 'auth.login': 1 } });
+    await expect(response.json()).resolves.toMatchObject({ events: [{ action: 'auth.login' }], actionCounts: { 'auth.login': 1 }, targetTypeCounts: { session: 1 }, evidence: { redacted: true, scope: 'workspace', complete: true } });
   });
 
   it('surfaces notification policy audit events in security-center counts', async () => {

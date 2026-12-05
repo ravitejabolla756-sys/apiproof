@@ -25,13 +25,18 @@ export async function GET(req: Request) {
       },
     });
     const counts: Record<string, number> = {};
+    const targetTypeCounts: Record<string, number> = {};
     for (const event of page.events) {
-      if (SECURITY_ACTION_PREFIXES.some((prefix) => event.action.startsWith(prefix))) counts[event.action] = (counts[event.action] ?? 0) + 1;
+      if (SECURITY_ACTION_PREFIXES.some((prefix) => event.action.startsWith(prefix))) {
+        counts[event.action] = (counts[event.action] ?? 0) + 1;
+        targetTypeCounts[event.targetType] = (targetTypeCounts[event.targetType] ?? 0) + 1;
+      }
     }
     return NextResponse.json({
       workspaceId: workspace.id,
-      evidence: { source: 'workspace_audit_events', redacted: true, pageSize: page.events.length },
+      evidence: { source: 'workspace_audit_events', redacted: true, scope: 'workspace', pageSize: page.events.length, pageLimit: 50, complete: page.nextCursor === null },
       actionCounts: counts,
+      targetTypeCounts,
       events: page.events,
       nextCursor: page.nextCursor,
     }, { headers: PRIVATE_NO_STORE_HEADERS });
