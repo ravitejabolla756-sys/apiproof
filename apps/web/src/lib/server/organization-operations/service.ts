@@ -3,6 +3,7 @@ import { getDatabase } from '../db/index.js';
 import { withPostgresTenantContext } from '../db/postgres-tenant-context.js';
 import { validateSafeId } from '../validation.js';
 import { workspaceRoleCan } from '../workspace-policy.js';
+import { getWorkspaceUsageSummary } from '../billing/service.js';
 
 type EvidenceStatus = 'measured' | 'unavailable';
 
@@ -14,6 +15,7 @@ export interface OrganizationOperationsOverview {
   campaigns: { status: EvidenceStatus; total: number; byStatus: Record<string, number> };
   notifications: { status: EvidenceStatus; previewRecords: number; delivery: 'disabled' };
   audit: { status: EvidenceStatus; recentEvents: number; redacted: true };
+  usage: { status: EvidenceStatus; planId: string | null; subscriptionStatus: string | null; metrics: Record<string, { current: number; limit: number | null; allowed: boolean }> };
 }
 
 export async function readOrganizationOperations(
@@ -51,12 +53,20 @@ export async function readOrganizationOperations(
         audit = { status: 'measured', recentEvents: Number(row?.count ?? 0), redacted: true };
       } catch { /* optional local audit storage is not installed */ }
     }
+    let usage: OrganizationOperationsOverview['usage'] = { status: 'unavailable', planId: null, subscriptionStatus: null, metrics: {} };
+    try {
+      const subscription = await tx.queryOne<{ plan_id: string }>('SELECT plan_id FROM workspace_subscriptions WHERE workspace_id = ?', [workspaceId]);
+      if (subscription) {
+        const summary = await getWorkspaceUsageSummary(workspaceId, tx);
+        usage = { status: 'measured', planId: subscription.plan_id, subscriptionStatus: summary.subscription.status, metrics: summary.metrics };
+      }
+    } catch { /* optional billing/usage storage is not installed */ }
     return {
       workspaceId,
       generatedAt: new Date().toISOString(),
       evidence: { source: 'persisted_workspace_records', status: 'measured' },
       risk: { status: 'measured', activeRepositories: Number(risk?.active_repositories ?? 0), completedRepositories: Number(risk?.completed_repositories ?? 0), openFindings: Number(risk?.open_findings ?? 0), criticalFindings: Number(risk?.critical_findings ?? 0) },
-      campaigns, notifications, audit,
+      campaigns, notifications, audit, usage,
     };
   });
 }

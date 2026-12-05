@@ -8,6 +8,7 @@ type Operations = {
   campaigns: { status: string; total: number; byStatus: Record<string, number> };
   notifications: { status: string; previewRecords: number; delivery: string };
   audit: { status: string; recentEvents: number; redacted: boolean };
+  usage: { status: string; planId: string | null; subscriptionStatus: string | null; metrics: Record<string, { current: number; limit: number | null; allowed: boolean }> };
 };
 
 function isOperations(value: unknown): value is Operations {
@@ -17,11 +18,13 @@ function isOperations(value: unknown): value is Operations {
   const campaigns = candidate.campaigns;
   const notifications = candidate.notifications;
   const audit = candidate.audit;
+  const usage = candidate.usage;
   return typeof candidate.evidence?.status === 'string'
     && typeof risk?.status === 'string' && [risk.activeRepositories, risk.completedRepositories, risk.openFindings, risk.criticalFindings].every((item) => typeof item === 'number' && Number.isFinite(item) && item >= 0)
     && typeof campaigns?.status === 'string' && typeof campaigns.total === 'number' && Number.isFinite(campaigns.total) && campaigns.total >= 0
     && typeof notifications?.status === 'string' && typeof notifications.previewRecords === 'number' && Number.isFinite(notifications.previewRecords) && notifications.previewRecords >= 0 && notifications.delivery === 'disabled'
-    && typeof audit?.status === 'string' && typeof audit.recentEvents === 'number' && Number.isFinite(audit.recentEvents) && audit.recentEvents >= 0 && audit.redacted === true;
+    && typeof audit?.status === 'string' && typeof audit.recentEvents === 'number' && Number.isFinite(audit.recentEvents) && audit.recentEvents >= 0 && audit.redacted === true
+    && typeof usage?.status === 'string' && (usage.planId === null || typeof usage.planId === 'string') && (usage.subscriptionStatus === null || typeof usage.subscriptionStatus === 'string') && typeof usage.metrics === 'object';
 }
 
 export function OrganizationOperationsPanel() {
@@ -44,6 +47,7 @@ export function OrganizationOperationsPanel() {
     ['Campaigns', String(data.campaigns.total), data.campaigns.status],
     ['Previews', `${data.notifications.previewRecords} · no delivery`, data.notifications.status],
     ['Audit events', String(data.audit.recentEvents), data.audit.status],
+    ['Usage', data.usage.planId ? `${data.usage.planId} · ${data.usage.subscriptionStatus}` : 'Unavailable', data.usage.status],
   ];
   return <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">{cards.map(([label, value, status]) => <div key={label} className="rounded-2xl border border-[#E8E8E5] bg-[#F6F6F4] p-4"><p className="text-[10px] font-semibold uppercase tracking-wide text-[#686868]">{label}</p><p className="mt-2 text-sm font-semibold text-[#111111]">{value}</p><p className="mt-1 text-[10px] text-[#686868]">Evidence: {status}</p></div>)}</div>;
 }
