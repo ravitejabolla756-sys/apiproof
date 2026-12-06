@@ -13,7 +13,7 @@ describe('dependency security contract', () => {
     expect(packageJson.scripts?.['audit:prod']).toBe('pnpm audit --prod --audit-level=high');
     expect(packageJson.pnpm?.overrides).toEqual({
       'brace-expansion': '5.0.12',
-      minimatch: '11.0.1',
+      minimatch: '11.0.10',
       postcss: '8.5.28',
       'source-map-js': '1.2.2',
     });
