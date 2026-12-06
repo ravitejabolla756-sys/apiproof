@@ -9,6 +9,10 @@
   },
   "exports": {
     "./local-compatibility": {
+      "apiproof-source": {
+        "types": "./src/local-compatibility.ts",
+        "default": "./src/local-compatibility.ts"
+      },
       "types": "./dist/local-compatibility.d.ts",
       "import": "./dist/local-compatibility.js",
       "default": "./dist/local-compatibility.js"

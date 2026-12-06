@@ -75,6 +75,10 @@ export async function updateOrganizationNotificationPolicies(input: { workspaceI
         VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(workspace_id, channel) DO UPDATE SET enabled = excluded.enabled, minimum_severity = excluded.minimum_severity, provider_id = excluded.provider_id, repository_id = excluded.repository_id`, [input.workspaceId, policy.channel, policy.enabled ? 1 : 0, policy.minimumSeverity, policy.providerId, policy.repositoryId]);
     }
     await recordWorkspaceAuditEvent(tx, input.workspaceId, input.actorUserId, 'notification.policy_updated', 'workspace', input.workspaceId, { channels: policies.map((policy) => policy.channel), delivery: 'preview_only' });
-    return listOrganizationNotificationPolicies({ workspaceId: input.workspaceId, actorUserId: input.actorUserId, sessionId: input.sessionId }, tx);
+    return listOrganizationNotificationPolicies({
+      workspaceId: input.workspaceId,
+      actorUserId: input.actorUserId,
+      ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+    }, tx);
   });
 }
