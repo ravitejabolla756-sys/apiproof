@@ -15,6 +15,133 @@
 
 BEGIN;
 
+-- PG-01: repository identity is part of every parent reference.
+-- This candidate requires the reviewed baseline and validates existing rows.
+-- It is not authorized for an existing database.
+DO $pg01$
+DECLARE
+  spec record;
+  rel regclass;
+  parent_rel regclass;
+  keys smallint[];
+  parent_keys smallint[];
+  named_exists boolean;
+  named_matches boolean;
+  matching_exists boolean;
+BEGIN
+  -- Verify the baseline's required columns and nullability. Missing tables or
+  -- columns must fail, not silently skip a tenant-owned relationship.
+  FOR spec IN SELECT * FROM (VALUES
+    ('repositories', 'id'), ('repositories', 'workspace_id'),
+    ('scans', 'id'), ('scans', 'repository_id'),
+    ('findings', 'id'), ('findings', 'scan_id'), ('findings', 'repository_id'),
+    ('migrations', 'id'), ('migrations', 'finding_id'), ('migrations', 'repository_id'),
+    ('pull_requests', 'id'), ('pull_requests', 'migration_id'), ('pull_requests', 'repository_id')
+  ) AS required(table_name, column_name) LOOP
+    rel := to_regclass(format('public.%I', spec.table_name));
+    IF rel IS NULL OR NOT EXISTS (
+      SELECT 1 FROM pg_catalog.pg_attribute a
+      WHERE a.attrelid = rel AND a.attname = spec.column_name
+        AND a.attnum > 0 AND NOT a.attisdropped AND a.attnotnull
+    ) THEN
+      RAISE EXCEPTION 'PG01_REQUIRED_COLUMN_INVALID: %.%', spec.table_name, spec.column_name;
+    END IF;
+  END LOOP;
+
+  -- The authoritative baseline already has these single-column foreign keys
+  -- with ON DELETE CASCADE. Verify them rather than add duplicate constraints.
+  FOR spec IN SELECT * FROM (VALUES
+    ('scans', 'repository_id', 'repositories'),
+    ('findings', 'repository_id', 'repositories'),
+    ('findings', 'scan_id', 'scans'),
+    ('migrations', 'repository_id', 'repositories'),
+    ('migrations', 'finding_id', 'findings'),
+    ('pull_requests', 'repository_id', 'repositories'),
+    ('pull_requests', 'migration_id', 'migrations')
+  ) AS baseline(child_table, child_column, parent_table) LOOP
+    rel := to_regclass(format('public.%I', spec.child_table));
+    parent_rel := to_regclass(format('public.%I', spec.parent_table));
+    SELECT ARRAY[a.attnum] INTO keys FROM pg_catalog.pg_attribute a
+      WHERE a.attrelid = rel AND a.attname = spec.child_column AND NOT a.attisdropped;
+    SELECT ARRAY[a.attnum] INTO parent_keys FROM pg_catalog.pg_attribute a
+      WHERE a.attrelid = parent_rel AND a.attname = 'id' AND NOT a.attisdropped;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_catalog.pg_constraint c
+      WHERE c.conrelid = rel AND c.contype = 'f' AND c.confrelid = parent_rel
+        AND c.conkey = keys AND c.confkey = parent_keys AND c.convalidated
+        AND NOT c.condeferrable AND c.confdeltype = 'c'
+        AND c.confupdtype = 'a' AND c.confmatchtype = 's'
+    ) THEN
+      RAISE EXCEPTION 'PG01_BASELINE_FK_INVALID: %.%', spec.child_table, spec.child_column;
+    END IF;
+  END LOOP;
+
+  -- Install only the composite unique constraints needed by the new FKs.
+  FOR spec IN SELECT * FROM (VALUES
+    ('scans', 'apiproof_scans_id_repository_unique'),
+    ('findings', 'apiproof_findings_id_repository_unique'),
+    ('migrations', 'apiproof_migrations_id_repository_unique')
+  ) AS uniques(table_name, constraint_name) LOOP
+    rel := to_regclass(format('public.%I', spec.table_name));
+    SELECT ARRAY[
+      (SELECT attnum FROM pg_catalog.pg_attribute WHERE attrelid = rel AND attname = 'id' AND NOT attisdropped),
+      (SELECT attnum FROM pg_catalog.pg_attribute WHERE attrelid = rel AND attname = 'repository_id' AND NOT attisdropped)
+    ] INTO keys;
+    SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c WHERE c.conrelid = rel AND c.conname = spec.constraint_name),
+           EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c JOIN pg_catalog.pg_index i ON i.indexrelid = c.conindid
+                   WHERE c.conrelid = rel AND c.conname = spec.constraint_name
+                     AND c.contype IN ('u','p') AND c.conkey = keys AND c.convalidated
+                     AND NOT c.condeferrable AND i.indisvalid AND i.indisready AND i.indisunique AND i.indimmediate),
+           EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c JOIN pg_catalog.pg_index i ON i.indexrelid = c.conindid
+                   WHERE c.conrelid = rel AND c.contype IN ('u','p') AND c.conkey = keys AND c.convalidated
+                     AND NOT c.condeferrable AND i.indisvalid AND i.indisready AND i.indisunique AND i.indimmediate)
+      INTO named_exists, named_matches, matching_exists;
+    IF named_exists AND NOT named_matches THEN
+      RAISE EXCEPTION 'PG01_CONFLICTING_CONSTRAINT: %.%', spec.table_name, spec.constraint_name;
+    END IF;
+    IF NOT matching_exists THEN
+      EXECUTE format('ALTER TABLE public.%I ADD CONSTRAINT %I UNIQUE (id, repository_id)', spec.table_name, spec.constraint_name);
+    END IF;
+  END LOOP;
+
+  -- Fully validated composite FKs prevent mismatches on INSERT and UPDATE,
+  -- even for two repositories belonging to the same workspace. Preserve CASCADE.
+  FOR spec IN SELECT * FROM (VALUES
+    ('findings', 'scan_id', 'scans', 'apiproof_findings_scan_repository_fk'),
+    ('migrations', 'finding_id', 'findings', 'apiproof_migrations_finding_repository_fk'),
+    ('pull_requests', 'migration_id', 'migrations', 'apiproof_pull_requests_migration_repository_fk')
+  ) AS links(child_table, child_column, parent_table, constraint_name) LOOP
+    rel := to_regclass(format('public.%I', spec.child_table));
+    parent_rel := to_regclass(format('public.%I', spec.parent_table));
+    SELECT ARRAY[
+      (SELECT attnum FROM pg_catalog.pg_attribute WHERE attrelid = rel AND attname = spec.child_column AND NOT attisdropped),
+      (SELECT attnum FROM pg_catalog.pg_attribute WHERE attrelid = rel AND attname = 'repository_id' AND NOT attisdropped)
+    ] INTO keys;
+    SELECT ARRAY[
+      (SELECT attnum FROM pg_catalog.pg_attribute WHERE attrelid = parent_rel AND attname = 'id' AND NOT attisdropped),
+      (SELECT attnum FROM pg_catalog.pg_attribute WHERE attrelid = parent_rel AND attname = 'repository_id' AND NOT attisdropped)
+    ] INTO parent_keys;
+    SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c WHERE c.conrelid = rel AND c.conname = spec.constraint_name),
+           EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c
+                   WHERE c.conrelid = rel AND c.conname = spec.constraint_name AND c.contype = 'f'
+                     AND c.confrelid = parent_rel AND c.conkey = keys AND c.confkey = parent_keys
+                     AND c.convalidated AND NOT c.condeferrable AND c.confdeltype = 'c'
+                     AND c.confupdtype = 'a' AND c.confmatchtype = 's'),
+           EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c
+                   WHERE c.conrelid = rel AND c.contype = 'f' AND c.confrelid = parent_rel
+                     AND c.conkey = keys AND c.confkey = parent_keys AND c.convalidated
+                     AND NOT c.condeferrable AND c.confdeltype = 'c' AND c.confupdtype = 'a' AND c.confmatchtype = 's')
+      INTO named_exists, named_matches, matching_exists;
+    IF named_exists AND NOT named_matches THEN
+      RAISE EXCEPTION 'PG01_CONFLICTING_CONSTRAINT: %.%', spec.child_table, spec.constraint_name;
+    END IF;
+    IF NOT matching_exists THEN
+      EXECUTE format('ALTER TABLE public.%I ADD CONSTRAINT %I FOREIGN KEY (%I, repository_id) REFERENCES public.%I (id, repository_id) ON DELETE CASCADE',
+        spec.child_table, spec.constraint_name, spec.child_column, spec.parent_table);
+    END IF;
+  END LOOP;
+END $pg01$;
+
 -- Remove ambient default access before enabling table policies. The concrete
 -- application role grants must be supplied by the database owner; PUBLIC must
 -- not retain access to tenant-owned tables.
@@ -203,10 +330,8 @@ BEGIN
       EXECUTE format($policy$
         CREATE POLICY apiproof_%1$I_member ON public.%1$I
         FOR ALL
-        USING (%1$I.workspace_id = current_setting('app.workspace_id', true)
-               AND apiproof_security.has_repository_access(%1$I.repository_id))
-        WITH CHECK (%1$I.workspace_id = current_setting('app.workspace_id', true)
-                    AND apiproof_security.has_repository_access(%1$I.repository_id))
+        USING (apiproof_security.has_repository_access(%1$I.repository_id))
+        WITH CHECK (apiproof_security.has_repository_access(%1$I.repository_id))
       $policy$, table_name);
     END IF;
   END LOOP;

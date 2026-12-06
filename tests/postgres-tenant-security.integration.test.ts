@@ -33,10 +33,10 @@ CREATE TABLE workspace_members (id text PRIMARY KEY, workspace_id text NOT NULL 
 CREATE TABLE repositories (id text PRIMARY KEY, workspace_id text NOT NULL REFERENCES workspaces(id), user_id text REFERENCES users(id), owner text NOT NULL, name text NOT NULL, full_name text NOT NULL, github_repository_id text NOT NULL, default_branch text NOT NULL, status text NOT NULL, origin text NOT NULL, lifecycle text NOT NULL, created_at text NOT NULL);
 CREATE TABLE github_installations (id text PRIMARY KEY, workspace_id text NOT NULL REFERENCES workspaces(id), installation_id text NOT NULL, account_login text NOT NULL, account_type text NOT NULL, status text NOT NULL, created_at text NOT NULL, updated_at text NOT NULL);
 CREATE TABLE github_scan_requests (id text PRIMARY KEY, workspace_id text NOT NULL REFERENCES workspaces(id), repository_id text NOT NULL REFERENCES repositories(id), commit_sha text NOT NULL, ref text NOT NULL, status text NOT NULL, created_at text NOT NULL);
-CREATE TABLE scans (id text PRIMARY KEY, repository_id text NOT NULL REFERENCES repositories(id), sha text NOT NULL, status text NOT NULL, provider text NOT NULL);
-CREATE TABLE findings (id text PRIMARY KEY, scan_id text NOT NULL REFERENCES scans(id), repository_id text NOT NULL REFERENCES repositories(id), usage_id text NOT NULL, change_id text NOT NULL, provider text NOT NULL, title text NOT NULL, description text NOT NULL, severity text NOT NULL, confidence double precision NOT NULL, file_path text NOT NULL, line_number integer NOT NULL, symbol text NOT NULL, status text NOT NULL, reason text NOT NULL, reason_codes text NOT NULL, evidence text NOT NULL, created_at text NOT NULL);
-CREATE TABLE migrations (id text PRIMARY KEY, finding_id text NOT NULL REFERENCES findings(id), repository_id text NOT NULL REFERENCES repositories(id), plan_id text NOT NULL, status text NOT NULL, plan_json text NOT NULL, created_at text NOT NULL);
-CREATE TABLE pull_requests (id text PRIMARY KEY, migration_id text NOT NULL REFERENCES migrations(id), repository_id text NOT NULL REFERENCES repositories(id), number integer NOT NULL, title text NOT NULL, branch_name text NOT NULL, base_branch text NOT NULL, url text NOT NULL, state text NOT NULL, created_at text NOT NULL);
+CREATE TABLE scans (id text PRIMARY KEY, repository_id text NOT NULL REFERENCES repositories(id) ON DELETE CASCADE, sha text NOT NULL, status text NOT NULL, provider text NOT NULL, started_at text NOT NULL);
+CREATE TABLE findings (id text PRIMARY KEY, scan_id text NOT NULL REFERENCES scans(id) ON DELETE CASCADE, repository_id text NOT NULL REFERENCES repositories(id) ON DELETE CASCADE, usage_id text NOT NULL, change_id text NOT NULL, provider text NOT NULL, title text NOT NULL, description text NOT NULL, severity text NOT NULL, confidence double precision NOT NULL, file_path text NOT NULL, line_number integer NOT NULL, symbol text NOT NULL, status text NOT NULL DEFAULT 'open', reason text NOT NULL, reason_codes text NOT NULL, evidence text NOT NULL, created_at text NOT NULL);
+CREATE TABLE migrations (id text PRIMARY KEY, finding_id text NOT NULL REFERENCES findings(id) ON DELETE CASCADE, repository_id text NOT NULL REFERENCES repositories(id) ON DELETE CASCADE, plan_id text NOT NULL, status text NOT NULL DEFAULT 'planned', plan_json text NOT NULL, created_at text NOT NULL);
+CREATE TABLE pull_requests (id text PRIMARY KEY, migration_id text NOT NULL REFERENCES migrations(id) ON DELETE CASCADE, repository_id text NOT NULL REFERENCES repositories(id) ON DELETE CASCADE, number integer NOT NULL, title text NOT NULL, branch_name text NOT NULL, base_branch text NOT NULL, url text NOT NULL, state text NOT NULL DEFAULT 'draft', created_at text NOT NULL, UNIQUE(migration_id));
 CREATE TABLE workspace_subscriptions (workspace_id text PRIMARY KEY REFERENCES workspaces(id), plan_id text NOT NULL, status text NOT NULL, current_period_start text NOT NULL, current_period_end text NOT NULL, created_at text NOT NULL, updated_at text NOT NULL);
 CREATE TABLE workspace_usage (id text PRIMARY KEY, workspace_id text NOT NULL REFERENCES workspaces(id), metric text NOT NULL, period_start text NOT NULL, period_end text NOT NULL, count integer NOT NULL, created_at text NOT NULL, updated_at text NOT NULL);
 CREATE TABLE _apiproof_migrations (id text PRIMARY KEY, name text NOT NULL, applied_at text NOT NULL);
@@ -106,6 +106,69 @@ suite('PostgreSQL tenant security', () => {
     await admin?.query(`DROP ROLE IF EXISTS ${appRole}`);
     await admin?.query(`DROP ROLE IF EXISTS ${migratorRole}`);
     await admin?.close();
+  });
+
+  it('enforces the PG-01 relationships and rejects mismatched references', async () => {
+    // Admin bypasses RLS: these assertions specifically exercise database integrity.
+    const rollback = new Error('PG01_TEST_ROLLBACK');
+    await expect(admin.transaction(async (tx) => {
+      await tx.query(`INSERT INTO repositories
+        SELECT 'r-pg01', workspace_id, user_id, owner, 'pg01', 'owner/pg01',
+          'gh-pg01', default_branch, status, origin, lifecycle, created_at
+        FROM repositories WHERE id = 'r-a'`);
+      await tx.query(`INSERT INTO scans (id, repository_id, sha, status, provider, started_at) VALUES
+        ('s-pg01-a', 'r-a', 'sha', 'done', 'openai', now()::text),
+        ('s-pg01-b', 'r-b', 'sha', 'done', 'openai', now()::text),
+        ('s-pg01-other', 'r-pg01', 'sha', 'done', 'openai', now()::text)`);
+      const insertFinding = `INSERT INTO findings
+        (id, scan_id, repository_id, usage_id, change_id, provider, title, description,
+         severity, confidence, file_path, line_number, symbol, status, reason, reason_codes, evidence, created_at)
+        VALUES (?, ?, ?, 'usage', 'change', 'openai', 'title', 'description', 'low', 1,
+          'file.ts', 1, 'symbol', 'open', 'reason', '[]', '{}', now()::text)`;
+      const insertMigration = `INSERT INTO migrations (id, finding_id, repository_id, plan_id, status, plan_json, created_at)
+        VALUES (?, ?, ?, 'plan', 'planned', '{}', now()::text)`;
+      const insertPr = `INSERT INTO pull_requests (id, migration_id, repository_id, number, title, branch_name, base_branch, url, state, created_at)
+        VALUES (?, ?, ?, 1, 'title', 'branch', 'main', 'https://example.test/pr', 'draft', now()::text)`;
+      for (const [suffix, repo] of [['a', 'r-a'], ['b', 'r-b'], ['other', 'r-pg01']]) {
+        await tx.execute(insertFinding, [`f-pg01-${suffix}`, `s-pg01-${suffix}`, repo]);
+        await tx.execute(insertMigration, [`m-pg01-${suffix}`, `f-pg01-${suffix}`, repo]);
+      }
+      await tx.execute(insertPr, ['pr-pg01-a', 'm-pg01-a', 'r-a']);
+      const rejectsFk = async (sql: string, params: unknown[] = []) => {
+        await expect(tx.transaction(inner => inner.execute(sql, params))).rejects.toMatchObject({ code: '23503' });
+      };
+      await rejectsFk(`INSERT INTO scans (id, repository_id, sha, status, provider, started_at)
+        VALUES ('s-pg01-missing', 'missing-repo', 'sha', 'done', 'openai', now()::text)`);
+      for (const suffix of ['b', 'other']) {
+        await rejectsFk(insertFinding, [`f-pg01-bad-${suffix}`, `s-pg01-${suffix}`, 'r-a']);
+        await rejectsFk(insertMigration, [`m-pg01-bad-${suffix}`, `f-pg01-${suffix}`, 'r-a']);
+        await rejectsFk(insertPr, [`pr-pg01-bad-${suffix}`, `m-pg01-${suffix}`, 'r-a']);
+        await rejectsFk(`UPDATE findings SET scan_id = ? WHERE id = 'f-pg01-a'`, [`s-pg01-${suffix}`]);
+        await rejectsFk(`UPDATE migrations SET finding_id = ? WHERE id = 'm-pg01-a'`, [`f-pg01-${suffix}`]);
+        await rejectsFk(`UPDATE pull_requests SET migration_id = ? WHERE id = 'pr-pg01-a'`, [`m-pg01-${suffix}`]);
+      }
+      await rejectsFk(`UPDATE findings SET repository_id = 'r-pg01' WHERE id = 'f-pg01-a'`);
+      await rejectsFk(`UPDATE migrations SET repository_id = 'r-pg01' WHERE id = 'm-pg01-a'`);
+      await rejectsFk(`UPDATE pull_requests SET repository_id = 'r-pg01' WHERE id = 'pr-pg01-a'`);
+      await tx.execute(`DELETE FROM scans WHERE id = 's-pg01-a'`);
+      expect(await tx.query(`SELECT id FROM pull_requests WHERE id = 'pr-pg01-a'`)).toEqual([]);
+      // Roll back all test data, including the additional repository.
+      throw rollback;
+    })).rejects.toBe(rollback);
+  });
+
+  it('reruns the PG-01 constraint block and rejects a conflicting definition', async () => {
+    const source = await readFile(new URL('../docs/postgres-tenant-security-migration.sql', import.meta.url), 'utf8');
+    const block = source.match(/DO \$pg01\$[\s\S]*?END \$pg01\$;/)?.[0];
+    expect(block).toBeDefined();
+    if (!block) throw new Error('PG01_BLOCK_MISSING');
+    await admin.query(block);
+    await admin.query(block);
+    await expect(admin.transaction(async tx => {
+      await tx.query('ALTER TABLE public.pull_requests DROP CONSTRAINT apiproof_pull_requests_migration_repository_fk');
+      await tx.query('ALTER TABLE public.pull_requests ADD CONSTRAINT apiproof_pull_requests_migration_repository_fk CHECK (true)');
+      await tx.query(block);
+    })).rejects.toThrow('PG01_CONFLICTING_CONSTRAINT');
   });
 
   it('allows an authorized tenant operation and denies cross-tenant reads', async () => {
