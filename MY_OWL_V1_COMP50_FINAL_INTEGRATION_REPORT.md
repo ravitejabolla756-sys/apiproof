@@ -4,6 +4,7 @@ Date: 2026-12-06
 Repository: `ravitejabolla756-sys/apiproof`  
 Branch: `codex/v1-final-competitive-release`  
 Starting SHA: `46c1ef75a1d2fbd973addbd3949d93d89dcddd4b`
+Ending candidate SHA: `90ac3ee4` (this report update will be included in the final documentation commit)
 
 ## Candidate result
 
@@ -24,10 +25,10 @@ COMP-50 is complete as a local integration and evidence checkpoint. It is not a 
 | ESLint | PASS — zero warnings/errors |
 | Production build | PASS — Next.js 15.5.29 generated 101 pages; CLI and VS Code bundles built |
 | CLI/MCP contracts | PASS — included in the full Vitest regression; no external provider calls |
-| Browser/accessibility | RUNNING in the approved local Playwright process; first 4 of 37 tests passed, including the authenticated axe audit. Final result is not claimed until process completion. |
+| Browser/accessibility | PASS — 37/37 Playwright tests, including authenticated axe and public-page axe checks |
 | PostgreSQL integration | BLOCKED_EXTERNAL — no approved disposable PostgreSQL runtime/credentials |
 
-The first Playwright attempt failed with sandbox `spawn EPERM`; the approved rerun started successfully with the browser runtime. This is execution evidence, not hosted or staging acceptance.
+The first Playwright attempt failed with sandbox `spawn EPERM`; the approved rerun passed all 37 tests in 9.5 minutes. This is local execution evidence, not hosted or staging acceptance.
 
 ## 53-task reconciliation
 
