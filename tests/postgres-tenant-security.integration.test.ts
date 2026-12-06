@@ -25,6 +25,34 @@ const appConnectionString = (base: string, role: string, password: string): stri
   return url.toString();
 };
 
+// The candidate owns its BEGIN/COMMIT. Pin it to one pool client so a failed
+// statement cannot leave a pooled connection in an aborted transaction.
+const applySecurityCandidate = async (client: PostgresDatabaseAdapter, sql: string): Promise<void> => {
+  const connection = await client.getPool().connect();
+  let discard = false;
+  try {
+    await connection.query(sql);
+  } catch (error) {
+    try {
+      await connection.query('ROLLBACK');
+    } catch (rollbackError) {
+      discard = true;
+      throw new AggregateError([error, rollbackError], 'POSTGRES_CANDIDATE_AND_ROLLBACK_FAILED', { cause: rollbackError });
+    }
+    throw error;
+  } finally {
+    connection.release(discard);
+  }
+};
+
+const dropOwnedIfPresent = async (client: PostgresDatabaseAdapter, role: string): Promise<void> => {
+  if (!rolePattern.test(role)) throw new Error('TEST_POSTGRES_ROLE_CONFIGURATION_INVALID');
+  const existing = await client.query<{ rolname: string }>(
+    'SELECT rolname FROM pg_catalog.pg_roles WHERE rolname = ?', [role.toLowerCase()],
+  );
+  if (existing.length > 0) await client.query(`DROP OWNED BY ${role}`);
+};
+
 const fixtureSchema = `
 CREATE TABLE users (id text PRIMARY KEY, email text UNIQUE NOT NULL, password_hash text NOT NULL, name text NOT NULL, created_at text NOT NULL);
 CREATE TABLE sessions (id text PRIMARY KEY, user_id text NOT NULL REFERENCES users(id), expires_at text NOT NULL, created_at text NOT NULL);
@@ -67,46 +95,64 @@ suite('PostgreSQL tenant security', () => {
   let app: PostgresDatabaseAdapter;
   let migrator: PostgresDatabaseAdapter;
 
+  const createdRoles: string[] = [];
+  let cleaned = false;
+  const cleanup = async (): Promise<void> => {
+    if (!admin || cleaned) return;
+    cleaned = true;
+    const errors: unknown[] = [];
+    const attempt = async (action: () => Promise<unknown>): Promise<void> => {
+      try { await action(); } catch (error) { errors.push(error); }
+    };
+    await attempt(async () => { await app?.close(); });
+    await attempt(async () => { await migrator?.close(); });
+    // DROP OWNED revokes grants even when the candidate schema never existed.
+    for (const role of createdRoles) await attempt(() => dropOwnedIfPresent(admin, role));
+    await attempt(() => admin.query(`DROP SCHEMA IF EXISTS apiproof_security CASCADE`));
+    await attempt(() => admin.query(`DROP TABLE IF EXISTS workspace_usage, workspace_subscriptions, pull_requests, migrations, findings, scans, github_scan_requests, github_installations, repositories, workspace_members, sessions, workspaces, users, _apiproof_migrations CASCADE`));
+    for (const role of createdRoles) await attempt(() => admin.query(`DROP ROLE IF EXISTS ${role}`));
+    await attempt(() => admin.close());
+    if (errors.length > 0) throw new AggregateError(errors, 'POSTGRES_FIXTURE_CLEANUP_FAILED');
+  };
+
   beforeAll(async () => {
-    if (!rolePattern.test(appRole) || !rolePattern.test(migratorRole) || appRole === migratorRole) {
+    if (!rolePattern.test(appRole) || !rolePattern.test(migratorRole) || appRole.toLowerCase() === migratorRole.toLowerCase()) {
       throw new Error('TEST_POSTGRES_ROLE_CONFIGURATION_INVALID');
     }
     admin = new PostgresDatabaseAdapter(adminUrl ?? '');
-    await admin.query(`DROP SCHEMA IF EXISTS apiproof_security CASCADE`);
-    await admin.query(`DROP TABLE IF EXISTS workspace_usage, workspace_subscriptions, pull_requests, migrations, findings, scans, github_scan_requests, github_installations, repositories, workspace_members, sessions, workspaces, users, _apiproof_migrations CASCADE`);
-    await admin.query(`DROP ROLE IF EXISTS ${appRole}`);
-    await admin.query(`DROP ROLE IF EXISTS ${migratorRole}`);
-    await admin.query(`CREATE ROLE ${appRole} LOGIN PASSWORD ${sqlLiteral(appPassword)} NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS`);
-    await admin.query(`CREATE ROLE ${migratorRole} LOGIN PASSWORD ${sqlLiteral(migratorPassword)} NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS`);
-    await admin.query(fixtureSchema);
-    await seed(admin);
-    const migrationSql = await readFile(new URL('../docs/postgres-tenant-security-migration.sql', import.meta.url), 'utf8');
-    await admin.query(migrationSql);
-    await admin.query(`
-      GRANT USAGE ON SCHEMA public, apiproof_security TO ${appRole};
-      GRANT SELECT, INSERT, UPDATE, DELETE ON workspaces, workspace_members, repositories, github_installations, github_scan_requests, scans, findings, migrations, pull_requests, workspace_subscriptions, workspace_usage TO ${appRole};
-      GRANT EXECUTE ON FUNCTION apiproof_security.has_workspace_membership() TO ${appRole};
-      GRANT EXECUTE ON FUNCTION apiproof_security.has_explicit_membership(text, text) TO ${appRole};
-      GRANT EXECUTE ON FUNCTION apiproof_security.has_session_membership(text, text, text) TO ${appRole};
-      GRANT EXECUTE ON FUNCTION apiproof_security.has_repository_access(text) TO ${appRole};
-      GRANT SELECT, INSERT ON _apiproof_migrations TO ${migratorRole};
-    `);
-    app = new PostgresDatabaseAdapter(appConnectionString(adminUrl ?? '', appRole, appPassword));
-    migrator = new PostgresDatabaseAdapter(appConnectionString(adminUrl ?? '', migratorRole, migratorPassword));
+    try {
+      await admin.query(`DROP SCHEMA IF EXISTS apiproof_security CASCADE`);
+      await admin.query(`DROP TABLE IF EXISTS workspace_usage, workspace_subscriptions, pull_requests, migrations, findings, scans, github_scan_requests, github_installations, repositories, workspace_members, sessions, workspaces, users, _apiproof_migrations CASCADE`);
+      await admin.query(`DROP ROLE IF EXISTS ${appRole}`);
+      await admin.query(`DROP ROLE IF EXISTS ${migratorRole}`);
+      await admin.query(`CREATE ROLE ${appRole} LOGIN PASSWORD ${sqlLiteral(appPassword)} NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS`);
+      createdRoles.push(appRole);
+      await admin.query(`CREATE ROLE ${migratorRole} LOGIN PASSWORD ${sqlLiteral(migratorPassword)} NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS`);
+      createdRoles.push(migratorRole);
+      await admin.query(fixtureSchema);
+      await seed(admin);
+      const migrationSql = await readFile(new URL('../docs/postgres-tenant-security-migration.sql', import.meta.url), 'utf8');
+      await applySecurityCandidate(admin, migrationSql);
+      await admin.query(`
+        GRANT USAGE ON SCHEMA public, apiproof_security TO ${appRole};
+        GRANT SELECT, INSERT, UPDATE, DELETE ON workspaces, workspace_members, repositories, github_installations, github_scan_requests, scans, findings, migrations, pull_requests, workspace_subscriptions, workspace_usage TO ${appRole};
+        GRANT EXECUTE ON FUNCTION apiproof_security.has_workspace_membership() TO ${appRole};
+        GRANT EXECUTE ON FUNCTION apiproof_security.has_explicit_membership(text, text) TO ${appRole};
+        GRANT EXECUTE ON FUNCTION apiproof_security.has_session_membership(text, text, text) TO ${appRole};
+        GRANT EXECUTE ON FUNCTION apiproof_security.has_repository_access(text) TO ${appRole};
+        GRANT SELECT, INSERT ON _apiproof_migrations TO ${migratorRole};
+      `);
+      app = new PostgresDatabaseAdapter(appConnectionString(adminUrl ?? '', appRole, appPassword));
+      migrator = new PostgresDatabaseAdapter(appConnectionString(adminUrl ?? '', migratorRole, migratorPassword));
+    } catch (error) {
+      try { await cleanup(); } catch (cleanupError) {
+        throw new AggregateError([error, cleanupError], 'POSTGRES_SETUP_AND_CLEANUP_FAILED', { cause: cleanupError });
+      }
+      throw error;
+    }
   });
 
-  afterAll(async () => {
-    await app?.close();
-    await migrator?.close();
-    await admin?.query(`REVOKE ALL ON SCHEMA public, apiproof_security FROM ${appRole}`);
-    await admin?.query(`DROP OWNED BY ${appRole}`);
-    await admin?.query(`DROP OWNED BY ${migratorRole}`);
-    await admin?.query(`DROP SCHEMA IF EXISTS apiproof_security CASCADE`);
-    await admin?.query(`DROP TABLE IF EXISTS workspace_usage, workspace_subscriptions, pull_requests, migrations, findings, scans, github_scan_requests, github_installations, repositories, workspace_members, sessions, workspaces, users, _apiproof_migrations CASCADE`);
-    await admin?.query(`DROP ROLE IF EXISTS ${appRole}`);
-    await admin?.query(`DROP ROLE IF EXISTS ${migratorRole}`);
-    await admin?.close();
-  });
+  afterAll(async () => { await cleanup(); });
 
   it('enforces the PG-01 relationships and rejects mismatched references', async () => {
     // Admin bypasses RLS: these assertions specifically exercise database integrity.
@@ -169,6 +215,53 @@ suite('PostgreSQL tenant security', () => {
       await tx.query('ALTER TABLE public.pull_requests ADD CONSTRAINT apiproof_pull_requests_migration_repository_fk CHECK (true)');
       await tx.query(block);
     })).rejects.toThrow('PG01_CONFLICTING_CONSTRAINT');
+  });
+
+  it('reruns the entire security candidate and rejects conflicting policies without changing them', async () => {
+    const source = await readFile(new URL('../docs/postgres-tenant-security-migration.sql', import.meta.url), 'utf8');
+    expect(source).toContain('BEGIN;');
+    await applySecurityCandidate(admin, source);
+    await applySecurityCandidate(admin, source);
+    const before = await admin.query(`SELECT polname, polcmd, polpermissive, polroles,
+      pg_get_expr(polqual, polrelid) AS using_expr, pg_get_expr(polwithcheck, polrelid) AS check_expr
+      FROM pg_catalog.pg_policy WHERE polrelid = 'public.scans'::regclass ORDER BY polname`);
+    expect(before).toHaveLength(1);
+    const conflict = (ddl: string) => source.replace('BEGIN;', `BEGIN;\n${ddl}`);
+    for (const ddl of [
+      `ALTER POLICY apiproof_scans_member ON public.scans TO ${appRole};`,
+      'ALTER POLICY apiproof_scans_member ON public.scans USING (true);',
+      'ALTER POLICY apiproof_scans_member ON public.scans WITH CHECK (true);',
+      `DROP POLICY apiproof_scans_member ON public.scans;
+       CREATE POLICY apiproof_scans_member ON public.scans AS RESTRICTIVE FOR ALL TO PUBLIC
+       USING (apiproof_security.has_repository_access(repository_id))
+       WITH CHECK (apiproof_security.has_repository_access(repository_id));`,
+      `DROP POLICY apiproof_scans_member ON public.scans;
+       CREATE POLICY apiproof_scans_member ON public.scans FOR SELECT TO PUBLIC
+       USING (apiproof_security.has_repository_access(repository_id));`,
+    ]) {
+      await expect(applySecurityCandidate(admin, conflict(ddl))).rejects.toThrow('PG02_CONFLICTING_POLICY');
+    }
+    await expect(applySecurityCandidate(admin, conflict(
+      'CREATE POLICY apiproof_pg02_unexpected ON public.scans FOR SELECT TO PUBLIC USING (true);',
+    ))).rejects.toThrow('PG02_UNEXPECTED_POLICY');
+    expect(await admin.query(`SELECT polname, polcmd, polpermissive, polroles,
+      pg_get_expr(polqual, polrelid) AS using_expr, pg_get_expr(polwithcheck, polrelid) AS check_expr
+      FROM pg_catalog.pg_policy WHERE polrelid = 'public.scans'::regclass ORDER BY polname`)).toEqual(before);
+    await expect(withPostgresTenantContext(app, 'u-a', 'w-a', tx =>
+      tx.query("SELECT id FROM repositories WHERE id = 'r-a'"), 'ses-a')).resolves.toEqual([{ id: 'r-a' }]);
+  });
+
+  it('rolls back failed candidate setup and tolerates an absent cleanup role', async () => {
+    await expect(applySecurityCandidate(admin, `BEGIN;
+      CREATE SCHEMA apiproof_pg03_partial_setup;
+      SELECT 1 / 0;
+      COMMIT;`)).rejects.toMatchObject({ code: '22012' });
+    expect(await admin.query(`SELECT to_regnamespace('apiproof_pg03_partial_setup') IS NULL AS absent`))
+      .toEqual([{ absent: true }]);
+    const absentRole = 'apiproof_pg03_absent_role';
+    expect(await admin.query('SELECT rolname FROM pg_catalog.pg_roles WHERE rolname = ?', [absentRole])).toEqual([]);
+    await expect(dropOwnedIfPresent(admin, absentRole)).resolves.toBeUndefined();
+    await expect(admin.query('SELECT 1 AS ok')).resolves.toEqual([{ ok: 1 }]);
   });
 
   it('allows an authorized tenant operation and denies cross-tenant reads', async () => {

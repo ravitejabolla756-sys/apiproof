@@ -14,6 +14,7 @@
 --   5. The owner has reviewed the role names and grants in this file.
 
 BEGIN;
+SET LOCAL search_path = pg_catalog, public, pg_temp;
 
 -- PG-01: repository identity is part of every parent reference.
 -- This candidate requires the reviewed baseline and validates existing rows.
@@ -257,152 +258,96 @@ AS $$
 $$;
 REVOKE ALL ON FUNCTION apiproof_security.has_repository_access(text) FROM PUBLIC;
 
--- Membership is the source of workspace authorization. These policies use the
--- transaction-local context established by the server-side adapter helper.
-DO $$
-BEGIN
-  IF to_regclass('public.workspaces') IS NOT NULL THEN
-    EXECUTE $policy$
-      CREATE POLICY apiproof_workspaces_member ON public.workspaces
-      FOR ALL
-      USING (id = current_setting('app.workspace_id', true)
-             AND apiproof_security.has_workspace_membership())
-      WITH CHECK (id = current_setting('app.workspace_id', true)
-                  AND apiproof_security.has_workspace_membership())
-    $policy$;
-  END IF;
-
-  IF to_regclass('public.workspace_members') IS NOT NULL THEN
-    EXECUTE $policy$
-      CREATE POLICY apiproof_workspace_members_member ON public.workspace_members
-      FOR ALL
-      USING (workspace_id = current_setting('app.workspace_id', true)
-             AND apiproof_security.has_workspace_membership())
-      WITH CHECK (workspace_id = current_setting('app.workspace_id', true)
-                  AND apiproof_security.has_workspace_membership())
-    $policy$;
-  END IF;
-END $$;
-
--- Direct workspace-keyed tables.
-DO $$
+-- Reconcile only the named candidate policies. On repeat application, compare
+-- a newly parsed reference policy with the stored policy using the catalogs.
+-- Equivalent policy: preserve. Different policy: abort transaction.
+-- Unknown policies on scoped tables are rejected, never silently deleted.
+-- Compare a reference definition only under a transaction-held exclusive lock.
+-- Optional tables remain optional as in the reviewed baseline.
+DO $policies$
 DECLARE
-  table_name text;
+  spec record;
+  relation_oid regclass;
+  previous pg_catalog.pg_policy%ROWTYPE;
+  reference pg_catalog.pg_policy%ROWTYPE;
+  reference_name constant text := 'apiproof_candidate_definition_check';
+  definition text;
+  allowed_names text[];
 BEGIN
-  FOREACH table_name IN ARRAY ARRAY[
-    'github_installations', 'github_scan_requests', 'workspace_subscriptions',
-    'workspace_usage'
-  ] LOOP
-    IF to_regclass(format('public.%I', table_name)) IS NOT NULL THEN
-      EXECUTE format($policy$
-        CREATE POLICY apiproof_%1$I_member ON public.%1$I
-        FOR ALL
-        USING (workspace_id = current_setting('app.workspace_id', true)
-               AND apiproof_security.has_workspace_membership())
-        WITH CHECK (workspace_id = current_setting('app.workspace_id', true)
-                    AND apiproof_security.has_workspace_membership())
-      $policy$, table_name);
+  FOR spec IN SELECT * FROM (VALUES
+    ('workspaces', 'apiproof_workspaces_member', 'ALL', 'id = current_setting(''app.workspace_id'', true) AND apiproof_security.has_workspace_membership()', 'id = current_setting(''app.workspace_id'', true) AND apiproof_security.has_workspace_membership()', false),
+    ('workspace_members', 'apiproof_workspace_members_member', 'ALL', 'workspace_id = current_setting(''app.workspace_id'', true) AND apiproof_security.has_workspace_membership()', 'workspace_id = current_setting(''app.workspace_id'', true) AND apiproof_security.has_workspace_membership()', false),
+    ('repositories', 'apiproof_repositories_member', 'ALL', 'workspace_id = current_setting(''app.workspace_id'', true) AND apiproof_security.has_workspace_membership()', 'workspace_id = current_setting(''app.workspace_id'', true) AND apiproof_security.has_workspace_membership()', false),
+    ('github_installations', 'apiproof_github_installations_member', 'ALL', 'workspace_id = current_setting(''app.workspace_id'', true) AND apiproof_security.has_workspace_membership()', 'workspace_id = current_setting(''app.workspace_id'', true) AND apiproof_security.has_workspace_membership()', false),
+    ('github_scan_requests', 'apiproof_github_scan_requests_member', 'ALL', 'workspace_id = current_setting(''app.workspace_id'', true) AND apiproof_security.has_workspace_membership()', 'workspace_id = current_setting(''app.workspace_id'', true) AND apiproof_security.has_workspace_membership()', false),
+    ('workspace_subscriptions', 'apiproof_workspace_subscriptions_member', 'ALL', 'workspace_id = current_setting(''app.workspace_id'', true) AND apiproof_security.has_workspace_membership()', 'workspace_id = current_setting(''app.workspace_id'', true) AND apiproof_security.has_workspace_membership()', false),
+    ('workspace_usage', 'apiproof_workspace_usage_member', 'ALL', 'workspace_id = current_setting(''app.workspace_id'', true) AND apiproof_security.has_workspace_membership()', 'workspace_id = current_setting(''app.workspace_id'', true) AND apiproof_security.has_workspace_membership()', false),
+    ('scans', 'apiproof_scans_member', 'ALL', 'apiproof_security.has_repository_access(repository_id)', 'apiproof_security.has_repository_access(repository_id)', false),
+    ('findings', 'apiproof_findings_member', 'ALL', 'apiproof_security.has_repository_access(repository_id)', 'apiproof_security.has_repository_access(repository_id)', false),
+    ('migrations', 'apiproof_migrations_member', 'ALL', 'apiproof_security.has_repository_access(repository_id)', 'apiproof_security.has_repository_access(repository_id)', false),
+    ('pull_requests', 'apiproof_pull_requests_member', 'ALL', 'apiproof_security.has_repository_access(repository_id)', 'apiproof_security.has_repository_access(repository_id)', false),
+    ('finding_risk_assessments', 'apiproof_finding_risk_assessments_select', 'SELECT', 'workspace_id = current_setting(''app.workspace_id'', true) AND apiproof_security.has_repository_access(repository_id)', NULL::text, true),
+    ('finding_risk_assessments', 'apiproof_finding_risk_assessments_insert', 'INSERT', NULL::text, 'workspace_id = current_setting(''app.workspace_id'', true) AND apiproof_security.has_repository_access(repository_id)', true),
+    ('finding_triage_events', 'apiproof_finding_triage_events_select', 'SELECT', 'workspace_id = current_setting(''app.workspace_id'', true) AND apiproof_security.has_repository_access(repository_id)', NULL::text, true),
+    ('finding_triage_events', 'apiproof_finding_triage_events_insert', 'INSERT', NULL::text, 'workspace_id = current_setting(''app.workspace_id'', true) AND apiproof_security.has_repository_access(repository_id)', true),
+    ('finding_suppressions', 'apiproof_finding_suppressions_select', 'SELECT', 'workspace_id = current_setting(''app.workspace_id'', true) AND apiproof_security.has_repository_access(repository_id)', NULL::text, true),
+    ('finding_suppressions', 'apiproof_finding_suppressions_insert', 'INSERT', NULL::text, 'workspace_id = current_setting(''app.workspace_id'', true) AND apiproof_security.has_repository_access(repository_id)', true),
+    ('finding_suppressions', 'apiproof_finding_suppressions_update', 'UPDATE', 'workspace_id = current_setting(''app.workspace_id'', true) AND apiproof_security.has_repository_access(repository_id)', 'workspace_id = current_setting(''app.workspace_id'', true) AND apiproof_security.has_repository_access(repository_id)', true)
+  ) AS policy_specs(table_name, policy_name, command_name, using_expr, check_expr, optional_table)
+  LOOP
+    relation_oid := pg_catalog.to_regclass(pg_catalog.format('public.%I', spec.table_name));
+    IF relation_oid IS NULL THEN
+      IF spec.optional_table THEN CONTINUE; END IF;
+      RAISE EXCEPTION 'Required policy table missing: %', spec.table_name;
+    END IF;
+    -- Prevent concurrent policy changes and access during reference comparison.
+    EXECUTE pg_catalog.format('LOCK TABLE public.%I IN ACCESS EXCLUSIVE MODE', spec.table_name);
+    allowed_names := CASE spec.table_name
+      WHEN 'finding_risk_assessments' THEN ARRAY['apiproof_finding_risk_assessments_select', 'apiproof_finding_risk_assessments_insert']
+      WHEN 'finding_triage_events' THEN ARRAY['apiproof_finding_triage_events_select', 'apiproof_finding_triage_events_insert']
+      WHEN 'finding_suppressions' THEN ARRAY['apiproof_finding_suppressions_select', 'apiproof_finding_suppressions_insert', 'apiproof_finding_suppressions_update']
+      ELSE ARRAY[spec.policy_name::text]
+    END;
+    IF EXISTS (SELECT 1 FROM pg_catalog.pg_policy
+      WHERE polrelid = relation_oid AND NOT (polname::text = ANY(allowed_names))) THEN
+      RAISE EXCEPTION 'PG02_UNEXPECTED_POLICY: %', spec.table_name;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class
+      WHERE oid = relation_oid AND relrowsecurity) THEN
+      RAISE EXCEPTION 'PG02_RLS_NOT_ENABLED: %', spec.table_name;
+    END IF;
+    definition := pg_catalog.format(' ON public.%I AS PERMISSIVE FOR %s TO PUBLIC', spec.table_name, spec.command_name);
+    IF spec.using_expr IS NOT NULL THEN
+      definition := definition || ' USING (' || spec.using_expr || ')';
+    END IF;
+    IF spec.check_expr IS NOT NULL THEN
+      definition := definition || ' WITH CHECK (' || spec.check_expr || ')';
+    END IF;
+    SELECT * INTO previous FROM pg_catalog.pg_policy
+      WHERE polrelid = relation_oid AND polname = spec.policy_name;
+    IF NOT FOUND THEN
+      EXECUTE pg_catalog.format('CREATE POLICY %I%s', spec.policy_name, definition);
+    ELSE
+      IF EXISTS (SELECT 1 FROM pg_catalog.pg_policy WHERE polrelid = relation_oid AND polname = reference_name) THEN
+        RAISE EXCEPTION 'Reserved policy name already exists on %', spec.table_name;
+      END IF;
+      EXECUTE pg_catalog.format('CREATE POLICY %I%s', reference_name, definition);
+      SELECT * INTO STRICT reference FROM pg_catalog.pg_policy
+        WHERE polrelid = relation_oid AND polname = reference_name;
+      IF previous.polcmd IS DISTINCT FROM reference.polcmd
+         OR previous.polpermissive IS DISTINCT FROM reference.polpermissive
+         OR previous.polroles IS DISTINCT FROM reference.polroles
+         OR previous.polroles IS DISTINCT FROM ARRAY[0::oid]
+         OR pg_catalog.pg_get_expr(previous.polqual, relation_oid) IS DISTINCT FROM pg_catalog.pg_get_expr(reference.polqual, relation_oid)
+         OR pg_catalog.pg_get_expr(previous.polwithcheck, relation_oid) IS DISTINCT FROM pg_catalog.pg_get_expr(reference.polwithcheck, relation_oid)
+      THEN
+        RAISE EXCEPTION 'PG02_CONFLICTING_POLICY: %.%', spec.table_name, spec.policy_name;
+      END IF;
+      EXECUTE pg_catalog.format('DROP POLICY %I ON public.%I', reference_name, spec.table_name);
     END IF;
   END LOOP;
-END $$;
-
--- Indirect repository-owned tables. The repository workspace must agree with
--- the active context for every read and write.
-DO $$
-DECLARE
-  table_name text;
-BEGIN
-  IF to_regclass('public.repositories') IS NOT NULL THEN
-    EXECUTE $policy$
-      CREATE POLICY apiproof_repositories_member ON public.repositories
-      FOR ALL
-      USING (workspace_id = current_setting('app.workspace_id', true)
-             AND apiproof_security.has_workspace_membership())
-      WITH CHECK (workspace_id = current_setting('app.workspace_id', true)
-                  AND apiproof_security.has_workspace_membership())
-    $policy$;
-  END IF;
-
-  FOREACH table_name IN ARRAY ARRAY[
-    'scans', 'findings', 'migrations', 'pull_requests'
-  ] LOOP
-    IF to_regclass(format('public.%I', table_name)) IS NOT NULL THEN
-      EXECUTE format($policy$
-        CREATE POLICY apiproof_%1$I_member ON public.%1$I
-        FOR ALL
-        USING (apiproof_security.has_repository_access(%1$I.repository_id))
-        WITH CHECK (apiproof_security.has_repository_access(%1$I.repository_id))
-      $policy$, table_name);
-    END IF;
-  END LOOP;
-END $$;
-
--- Risk assessments and triage events are append-only from the application
--- role. Suppressions may be inserted and revoked, but never deleted. Keep
--- these policies separate from the broad repository-owned FOR ALL policy so
--- audit records cannot accidentally gain UPDATE/DELETE access.
-DO $$
-BEGIN
-  IF to_regclass('public.finding_risk_assessments') IS NOT NULL THEN
-    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'finding_risk_assessments' AND policyname = 'apiproof_finding_risk_assessments_select') THEN
-      EXECUTE $policy$
-        CREATE POLICY apiproof_finding_risk_assessments_select ON public.finding_risk_assessments
-        FOR SELECT USING (workspace_id = current_setting('app.workspace_id', true)
-                          AND apiproof_security.has_repository_access(repository_id))
-      $policy$;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'finding_risk_assessments' AND policyname = 'apiproof_finding_risk_assessments_insert') THEN
-      EXECUTE $policy$
-        CREATE POLICY apiproof_finding_risk_assessments_insert ON public.finding_risk_assessments
-        FOR INSERT WITH CHECK (workspace_id = current_setting('app.workspace_id', true)
-                               AND apiproof_security.has_repository_access(repository_id))
-      $policy$;
-    END IF;
-  END IF;
-
-  IF to_regclass('public.finding_triage_events') IS NOT NULL THEN
-    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'finding_triage_events' AND policyname = 'apiproof_finding_triage_events_select') THEN
-      EXECUTE $policy$
-        CREATE POLICY apiproof_finding_triage_events_select ON public.finding_triage_events
-        FOR SELECT USING (workspace_id = current_setting('app.workspace_id', true)
-                          AND apiproof_security.has_repository_access(repository_id))
-      $policy$;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'finding_triage_events' AND policyname = 'apiproof_finding_triage_events_insert') THEN
-      EXECUTE $policy$
-        CREATE POLICY apiproof_finding_triage_events_insert ON public.finding_triage_events
-        FOR INSERT WITH CHECK (workspace_id = current_setting('app.workspace_id', true)
-                               AND apiproof_security.has_repository_access(repository_id))
-      $policy$;
-    END IF;
-  END IF;
-
-  IF to_regclass('public.finding_suppressions') IS NOT NULL THEN
-    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'finding_suppressions' AND policyname = 'apiproof_finding_suppressions_select') THEN
-      EXECUTE $policy$
-        CREATE POLICY apiproof_finding_suppressions_select ON public.finding_suppressions
-        FOR SELECT USING (workspace_id = current_setting('app.workspace_id', true)
-                          AND apiproof_security.has_repository_access(repository_id))
-      $policy$;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'finding_suppressions' AND policyname = 'apiproof_finding_suppressions_insert') THEN
-      EXECUTE $policy$
-        CREATE POLICY apiproof_finding_suppressions_insert ON public.finding_suppressions
-        FOR INSERT WITH CHECK (workspace_id = current_setting('app.workspace_id', true)
-                               AND apiproof_security.has_repository_access(repository_id))
-      $policy$;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'finding_suppressions' AND policyname = 'apiproof_finding_suppressions_update') THEN
-      EXECUTE $policy$
-        CREATE POLICY apiproof_finding_suppressions_update ON public.finding_suppressions
-        FOR UPDATE USING (workspace_id = current_setting('app.workspace_id', true)
-                          AND apiproof_security.has_repository_access(repository_id))
-        WITH CHECK (workspace_id = current_setting('app.workspace_id', true)
-                    AND apiproof_security.has_repository_access(repository_id))
-      $policy$;
-    END IF;
-  END IF;
-END $$;
+END;
+$policies$;
 
 -- Activity and billing webhook rows are workspace-scoped only after their
 -- schema is confirmed. Do not create policies for global auth or migration
