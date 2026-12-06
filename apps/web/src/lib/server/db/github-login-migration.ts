@@ -62,7 +62,16 @@ export const githubLoginMigrations: Migration[] = [{
     if (db.engine === 'postgres') {
       await db.execute('ALTER TABLE github_login_oauth_states ENABLE ROW LEVEL SECURITY');
       await db.execute('ALTER TABLE github_oauth_accounts ENABLE ROW LEVEL SECURITY');
-      await db.execute('REVOKE ALL ON TABLE github_login_oauth_states, github_oauth_accounts FROM PUBLIC, anon, authenticated');
+      // PUBLIC always exists; provider-specific roles may not exist on plain PostgreSQL.
+      await db.execute('REVOKE ALL ON TABLE github_login_oauth_states, github_oauth_accounts FROM PUBLIC');
+      const anonRole = await db.queryOne<{ rolname: string }>('SELECT rolname FROM pg_catalog.pg_roles WHERE rolname = ?', ['anon']);
+      if (anonRole) {
+        await db.execute('REVOKE ALL ON TABLE github_login_oauth_states, github_oauth_accounts FROM anon');
+      }
+      const authenticatedRole = await db.queryOne<{ rolname: string }>('SELECT rolname FROM pg_catalog.pg_roles WHERE rolname = ?', ['authenticated']);
+      if (authenticatedRole) {
+        await db.execute('REVOKE ALL ON TABLE github_login_oauth_states, github_oauth_accounts FROM authenticated');
+      }
     }
   },
 }];

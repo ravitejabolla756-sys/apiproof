@@ -30,7 +30,16 @@ export const emailVerificationMigrations: Migration[] = [{
 
     if (db.engine === 'postgres') {
       await db.execute('ALTER TABLE email_verification_tokens ENABLE ROW LEVEL SECURITY');
-      await db.execute('REVOKE ALL ON TABLE email_verification_tokens FROM PUBLIC, anon, authenticated');
+      // PUBLIC always exists; provider-specific roles may not exist on plain PostgreSQL.
+      await db.execute('REVOKE ALL ON TABLE email_verification_tokens FROM PUBLIC');
+      const anonRole = await db.queryOne<{ rolname: string }>('SELECT rolname FROM pg_catalog.pg_roles WHERE rolname = ?', ['anon']);
+      if (anonRole) {
+        await db.execute('REVOKE ALL ON TABLE email_verification_tokens FROM anon');
+      }
+      const authenticatedRole = await db.queryOne<{ rolname: string }>('SELECT rolname FROM pg_catalog.pg_roles WHERE rolname = ?', ['authenticated']);
+      if (authenticatedRole) {
+        await db.execute('REVOKE ALL ON TABLE email_verification_tokens FROM authenticated');
+      }
     }
   },
 }];

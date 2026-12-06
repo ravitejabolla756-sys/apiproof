@@ -128,7 +128,16 @@ export const findingRiskSuppressionMigrations: Migration[] = [{
       await db.execute('ALTER TABLE finding_risk_assessments ENABLE ROW LEVEL SECURITY');
       await db.execute('ALTER TABLE finding_suppressions ENABLE ROW LEVEL SECURITY');
       await db.execute('ALTER TABLE finding_triage_events ENABLE ROW LEVEL SECURITY');
-      await db.execute('REVOKE ALL ON TABLE finding_risk_assessments, finding_suppressions, finding_triage_events FROM PUBLIC, anon, authenticated');
+      // PUBLIC always exists; provider-specific roles may not exist on plain PostgreSQL.
+      await db.execute('REVOKE ALL ON TABLE finding_risk_assessments, finding_suppressions, finding_triage_events FROM PUBLIC');
+      const anonRole = await db.queryOne<{ rolname: string }>('SELECT rolname FROM pg_catalog.pg_roles WHERE rolname = ?', ['anon']);
+      if (anonRole) {
+        await db.execute('REVOKE ALL ON TABLE finding_risk_assessments, finding_suppressions, finding_triage_events FROM anon');
+      }
+      const authenticatedRole = await db.queryOne<{ rolname: string }>('SELECT rolname FROM pg_catalog.pg_roles WHERE rolname = ?', ['authenticated']);
+      if (authenticatedRole) {
+        await db.execute('REVOKE ALL ON TABLE finding_risk_assessments, finding_suppressions, finding_triage_events FROM authenticated');
+      }
     }
   },
 }];
