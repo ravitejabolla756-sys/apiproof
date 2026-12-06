@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [ main, codex/v1-integration, codex/v1-release-candidate ]
+    branches: [ main, codex/v1-integration, codex/v1-release-candidate, codex/v1-final-competitive-release ]
   pull_request:
     branches: [ main ]
 

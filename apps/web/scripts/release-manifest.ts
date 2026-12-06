@@ -48,7 +48,7 @@ export type CiWorkflowContract = {
 export function validateCiWorkflowContract(workflow: string): CiWorkflowContract {
   const normalized = workflow.replaceAll('\r\n', '\n');
   const required = [
-    'push:\n    branches: [ main, codex/v1-integration, codex/v1-release-candidate ]',
+    'push:\n    branches: [ main, codex/v1-integration, codex/v1-release-candidate, codex/v1-final-competitive-release ]',
     'pull_request:\n    branches: [ main ]',
     'permissions:\n  contents: read',
     'run: pnpm lint',

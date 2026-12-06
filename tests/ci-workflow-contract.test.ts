@@ -11,10 +11,10 @@ describe('CI workflow contract', () => {
 
   it('rejects a workflow that omits the release-candidate trigger', () => {
     const workflow = readFileSync(path.resolve(import.meta.dirname, '../.github/workflows/ci.yml'), 'utf8')
-      .replace(', codex/v1-release-candidate', '');
+      .replace(', codex/v1-release-candidate, codex/v1-final-competitive-release', '');
     expect(validateCiWorkflowContract(workflow)).toMatchObject({
       valid: false,
-      missing: ['push:\n    branches: [ main, codex/v1-integration, codex/v1-release-candidate ]'],
+      missing: ['push:\n    branches: [ main, codex/v1-integration, codex/v1-release-candidate, codex/v1-final-competitive-release ]'],
       forbidden: [],
     });
   });
