@@ -119,13 +119,17 @@ interface InteractionJob {
   team_id: string;
   action: string;
   attempt_count: number;
+  claimOwner: string;
 }
+
+const activeInteraction = "id = ? AND claimed_by = ? AND status = 'processing' AND lease_expires_at > ?";
 
 async function claimInteraction(workerId: string): Promise<InteractionJob | undefined> {
   const db = getDatabase();
   const now = new Date();
   const nowIso = now.toISOString();
   const lease = new Date(now.getTime() + INTERACTION_LEASE_MS).toISOString();
+  const claimOwner = `${workerId}:${crypto.randomUUID()}`;
   const claim = async () => db.transaction(async (tx) => {
     await tx.execute(`UPDATE slack_interaction_jobs SET status = 'failed', error_category = 'SLACK_ATTEMPTS_EXHAUSTED',
       updated_at = ? WHERE status = 'pending' AND attempt_count >= ?`, [nowIso, MAX_ATTEMPTS]);
@@ -135,27 +139,29 @@ async function claimInteraction(workerId: string): Promise<InteractionJob | unde
       claimed_by = NULL, lease_expires_at = NULL, updated_at = ? WHERE status = 'processing' AND lease_expires_at < ? AND attempt_count >= ?`, [nowIso, nowIso, MAX_ATTEMPTS]);
     const selection = `SELECT * FROM slack_interaction_jobs WHERE status = 'pending' AND attempt_count < ?
       AND (next_attempt_at IS NULL OR next_attempt_at <= ?) ORDER BY created_at LIMIT 1`;
-    const row = await tx.queryOne<InteractionJob>(db.engine === 'postgres' ? selection + ' FOR UPDATE SKIP LOCKED' : selection, [MAX_ATTEMPTS, nowIso]);
+    const row = await tx.queryOne<Omit<InteractionJob, 'claimOwner'>>(db.engine === 'postgres' ? selection + ' FOR UPDATE SKIP LOCKED' : selection, [MAX_ATTEMPTS, nowIso]);
     if (!row) return undefined;
     const claimed = await tx.execute(`UPDATE slack_interaction_jobs SET status = 'processing', claimed_by = ?, lease_expires_at = ?,
-      attempt_count = attempt_count + 1, updated_at = ? WHERE id = ? AND status = 'pending'`, [workerId, lease, nowIso, row.id]);
-    return claimed.changes === 1 ? { ...row, attempt_count: row.attempt_count + 1 } : undefined;
+      attempt_count = attempt_count + 1, updated_at = ? WHERE id = ? AND status = 'pending'`, [claimOwner, lease, nowIso, row.id]);
+    return claimed.changes === 1 ? { ...row, claimOwner, attempt_count: row.attempt_count + 1 } : undefined;
   });
   return db.engine === 'postgres' ? claim() : withSqliteClaimLock(claim);
 }
 
-async function recordJob(job: InteractionJob, workerId: string, fields: { status: 'completed' | 'failed' | 'pending'; migrationId?: string; category?: string }): Promise<void> {
+async function recordJob(job: InteractionJob, fields: { status: 'completed' | 'failed' | 'pending'; migrationId?: string; category?: string }): Promise<boolean> {
+  const now = new Date().toISOString();
   const result = await getDatabase().execute(`UPDATE slack_interaction_jobs SET status = ?, migration_id = COALESCE(?, migration_id), error_category = ?,
-    next_attempt_at = ?, claimed_by = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ? AND claimed_by = ? AND status = 'processing'`,
+    next_attempt_at = ?, claimed_by = NULL, lease_expires_at = NULL, updated_at = ? WHERE ${activeInteraction}`,
   [fields.status, fields.migrationId ?? null, fields.category ?? null, fields.status === 'pending' ? slackRetryAt(job.attempt_count) : null,
-    new Date().toISOString(), job.id, workerId]);
-  if (result.changes !== 1) throw new Error('SLACK_INTERACTION_LEASE_LOST');
+    now, job.id, job.claimOwner, now]);
+  return result.changes === 1;
 }
 
-async function bindMigrationToInteraction(job: InteractionJob, workerId: string, migrationId: string): Promise<void> {
+async function bindMigrationToInteraction(job: InteractionJob, migrationId: string): Promise<boolean> {
+  const now = new Date().toISOString();
   const result = await getDatabase().execute(`UPDATE slack_interaction_jobs SET migration_id = ?, updated_at = ?
-    WHERE id = ? AND claimed_by = ? AND status = 'processing'`, [migrationId, new Date().toISOString(), job.id, workerId]);
-  if (result.changes !== 1) throw new Error('SLACK_INTERACTION_LEASE_LOST');
+    WHERE ${activeInteraction}`, [migrationId, now, job.id, job.claimOwner, now]);
+  return result.changes === 1;
 }
 
 export async function processOneSlackInteractionJob(workerId: string, dockerReady: boolean): Promise<boolean> {
@@ -163,8 +169,9 @@ export async function processOneSlackInteractionJob(workerId: string, dockerRead
   if (!job) return false;
   let migrationId: string | undefined;
   const heartbeat = setInterval(() => {
-    void getDatabase().execute(`UPDATE slack_interaction_jobs SET lease_expires_at = ? WHERE id = ? AND status = 'processing' AND claimed_by = ?`,
-      [new Date(Date.now() + INTERACTION_LEASE_MS).toISOString(), job.id, workerId]).catch(() => undefined);
+    const now = new Date();
+    void getDatabase().execute(`UPDATE slack_interaction_jobs SET lease_expires_at = ? WHERE ${activeInteraction}`,
+      [new Date(now.getTime() + INTERACTION_LEASE_MS).toISOString(), job.id, job.claimOwner, now.toISOString()]).catch(() => undefined);
   }, Math.floor(INTERACTION_LEASE_MS / 3));
   heartbeat.unref?.();
   try {
@@ -175,28 +182,30 @@ export async function processOneSlackInteractionJob(workerId: string, dockerRead
     }
     if (job.action !== 'create_pr') throw new Error('SLACK_ACTION_UNSUPPORTED');
     if (!dockerReady || !await hasReadyVerificationWorker()) {
-      await recordJob(job, workerId, { status: 'completed', category: 'VERIFICATION_EXECUTION_UNAVAILABLE' });
+      await recordJob(job, { status: 'completed', category: 'VERIFICATION_EXECUTION_UNAVAILABLE' });
       return true;
     }
     let migration = await db.queryOne<{ id: string }>(`SELECT id FROM migrations WHERE finding_id = ? AND repository_id = ? ORDER BY created_at DESC LIMIT 1`, [job.finding_id, job.repository_id]);
     if (!migration) {
+      const active = await db.queryOne(`SELECT id FROM slack_interaction_jobs WHERE ${activeInteraction}`, [job.id, job.claimOwner, new Date().toISOString()]);
+      if (!active) return true;
       const created = await generateMigrationForFinding(job.finding_id, job.user_id);
       migration = { id: created.id };
     }
     migrationId = migration.id;
-    await bindMigrationToInteraction(job, workerId, migrationId);
+    if (!await bindMigrationToInteraction(job, migrationId)) return true;
     const proposal = await enqueueMigrationProposal(migrationId, job.user_id);
     if (proposal.status === 'execution_unavailable') {
-      await recordJob(job, workerId, { status: 'completed', migrationId, category: 'VERIFICATION_EXECUTION_UNAVAILABLE' });
+      await recordJob(job, { status: 'completed', migrationId, category: 'VERIFICATION_EXECUTION_UNAVAILABLE' });
       return true;
     }
-    await recordJob(job, workerId, { status: 'completed', migrationId,
+    await recordJob(job, { status: 'completed', migrationId,
       ...(proposal.status === 'completed' ? { category: 'SLACK_PROPOSAL_COMPLETED' } : {}) });
   } catch (error) {
     const category = slackErrorCategory(error);
     const retry = job.attempt_count < MAX_ATTEMPTS && isRetryableSlackFailure(error);
-    await recordJob(job, workerId, { status: retry ? 'pending' : 'failed', ...(migrationId ? { migrationId } : {}), category });
-    logger.warn('slack_interaction_job_failed', { interactionJobId: job.id, workspaceId: job.workspace_id, category });
+    const recorded = await recordJob(job, { status: retry ? 'pending' : 'failed', ...(migrationId ? { migrationId } : {}), category });
+    if (recorded) logger.warn('slack_interaction_job_failed', { interactionJobId: job.id, workspaceId: job.workspace_id, category });
   } finally {
     clearInterval(heartbeat);
     await safelyReconcileSlackTerminalOutcomes();

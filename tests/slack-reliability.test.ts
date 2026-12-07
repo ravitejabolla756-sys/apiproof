@@ -12,6 +12,7 @@ import * as proposals from '../apps/web/src/lib/server/proposal-verification-job
 import { slackRetryAt } from '../apps/web/src/lib/server/slack-retry.js';
 import type { DatabaseAdapter } from '../apps/web/src/lib/server/db/types.js';
 import { initializeSlackTest, cleanupSlackTest, slackFixture, linkedSlackMigration, mockSlackSuccess } from './slack-test-fixtures.js';
+import { deferred } from './helpers/scan-worker-fixtures.js';
 
 vi.mock('../apps/web/src/lib/server/verification-worker-registry.js', () => ({ hasReadyVerificationWorker: vi.fn(async () => true) }));
 const dbPath = path.resolve('.tmp/test-slack-reliability.db');
@@ -97,6 +98,50 @@ describe('Scheduled Slack retries', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('prevents an expired attempt from posting under a replacement claim with the same worker ID', async () => {
+    const fixture = await slackFixture();
+    const db = getDatabase();
+    const opened = deferred<void>(), postStarted = deferred<void>();
+    const oldOpen = deferred<Response>(), accepted = deferred<Response>();
+    const channel = () => new Response(JSON.stringify({ ok: true, channel: { id: 'D123' } }));
+    const acknowledgement = () => new Response(JSON.stringify({ ok: true, channel: 'D123', ts: '123.456' }));
+    let opens = 0, posts = 0;
+    vi.stubGlobal('fetch', vi.fn(async (url: string | URL | Request) => {
+      if (String(url).endsWith('/conversations.open')) {
+        if (++opens === 1) { opened.resolve(); return oldOpen.promise; }
+        return channel();
+      }
+      if (!String(url).endsWith('/chat.postMessage')) throw new Error('Unexpected mocked Slack method');
+      if (++posts === 1) { postStarted.resolve(); return accepted.promise; }
+      return acknowledgement();
+    }));
+    const run = () => processOneSlackNotificationDelivery('same-worker');
+    const readDelivery = () => db.queryOne('SELECT status, claimed_by, post_started_at, attempt_count FROM slack_notification_deliveries WHERE id = ?', [fixture.deliveryId]);
+    const original = run();
+    let reclaimed: ReturnType<typeof run> | undefined;
+    try {
+      expect(await Promise.race([opened.promise, original])).toBeUndefined();
+      await db.execute("UPDATE slack_notification_deliveries SET lease_expires_at = '2000-01-01T00:00:00.000Z' WHERE id = ?", [fixture.deliveryId]);
+      expect(await run()).toBe(false);
+      await db.execute('UPDATE slack_notification_deliveries SET next_attempt_at = NULL WHERE id = ?', [fixture.deliveryId]);
+      reclaimed = run();
+      expect(await Promise.race([postStarted.promise, reclaimed])).toBeUndefined();
+      const active = await readDelivery();
+      expect(active).toMatchObject({ status: 'processing', attempt_count: 2, post_started_at: expect.any(String) });
+      oldOpen.resolve(channel());
+      await original;
+      expect(posts).toBe(1);
+      expect(await readDelivery()).toEqual(active);
+      accepted.resolve(acknowledgement());
+      await reclaimed;
+      expect(await readDelivery()).toMatchObject({ status: 'delivered', attempt_count: 2 });
+    } finally {
+      oldOpen.resolve(channel());
+      accepted.resolve(acknowledgement());
+      await Promise.allSettled([original, reclaimed]);
+    }
+  });
+
   it.each(['network', 'database'] as const)('does not blindly resend after an ambiguous %s acknowledgement', async (kind) => {
     const fixture = await slackFixture();
     const db = getDatabase();
@@ -134,6 +179,44 @@ describe('Scheduled Slack retries', () => {
 });
 
 describe('Interaction retry scheduling', () => {
+  it('keeps a replacement interaction claim after the expired attempt finishes', async () => {
+    const fixture = await linkedSlackMigration();
+    const db = getDatabase();
+    await db.execute("UPDATE slack_interaction_jobs SET status = 'pending' WHERE id = ?", [fixture.interactionId]);
+    const firstStarted = deferred<void>(), secondStarted = deferred<void>();
+    const firstResult = deferred<Awaited<ReturnType<typeof proposals.enqueueMigrationProposal>>>();
+    const secondResult = deferred<Awaited<ReturnType<typeof proposals.enqueueMigrationProposal>>>();
+    const queued = { jobId: 'fixture-verification', status: 'verification_in_progress' as const };
+    const enqueue = vi.spyOn(proposals, 'enqueueMigrationProposal')
+      .mockImplementationOnce(() => { firstStarted.resolve(); return firstResult.promise; })
+      .mockImplementationOnce(() => { secondStarted.resolve(); return secondResult.promise; });
+    const readJob = () => db.queryOne('SELECT status, claimed_by, attempt_count, error_category FROM slack_interaction_jobs WHERE id = ?', [fixture.interactionId]);
+    const run = () => processOneSlackInteractionJob('same-worker', true);
+    const original = run();
+    let reclaimed: ReturnType<typeof run> | undefined;
+    try {
+      expect(await Promise.race([firstStarted.promise, original])).toBeUndefined();
+      await db.execute("UPDATE slack_interaction_jobs SET lease_expires_at = '2000-01-01T00:00:00.000Z' WHERE id = ?", [fixture.interactionId]);
+      expect(await run()).toBe(false);
+      await db.execute('UPDATE slack_interaction_jobs SET next_attempt_at = NULL WHERE id = ?', [fixture.interactionId]);
+      reclaimed = run();
+      expect(await Promise.race([secondStarted.promise, reclaimed])).toBeUndefined();
+      const active = await readJob();
+      expect(active).toMatchObject({ status: 'processing', attempt_count: 2 });
+      firstResult.resolve(queued);
+      await original;
+      expect(await readJob()).toEqual(active);
+      secondResult.resolve(queued);
+      await reclaimed;
+      expect(await readJob()).toMatchObject({ status: 'completed', attempt_count: 2 });
+    } finally {
+      firstResult.resolve(queued);
+      secondResult.resolve(queued);
+      await Promise.allSettled([original, reclaimed]);
+      enqueue.mockRestore();
+    }
+  });
+
   it('retries only a transient proposal-enqueue failure and respects the due time and max attempts', async () => {
     const fixture = await linkedSlackMigration();
     const db = getDatabase();

@@ -63,7 +63,7 @@ function providerChangeBlocks(row: { provider_id: string; title: string; descrip
   ];
 }
 
-async function postProviderChangeDelivery(row: ProviderChangeDelivery, workerId: string): Promise<void> {
+async function postProviderChangeDelivery(row: ProviderChangeDelivery, claimOwner: string): Promise<void> {
   const db = getDatabase();
   const source = await db.queryOne<{ provider_id: string; title: string; description: string; source_url: string }>(`
     SELECT provider_id, title, description, source_url FROM provider_changelog_entries WHERE id = ?
@@ -83,8 +83,8 @@ async function postProviderChangeDelivery(row: ProviderChangeDelivery, workerId:
 
   const intent = await db.execute(`UPDATE slack_provider_change_deliveries
     SET post_started_at = ?, lease_expires_at = ?
-    WHERE id = ? AND status = 'processing' AND claimed_by = ? AND lease_expires_at > ?`,
-  [new Date().toISOString(), new Date(Date.now() + DELIVERY_LEASE_MS).toISOString(), row.id, workerId, new Date().toISOString()]);
+    WHERE id = ? AND status = 'processing' AND claimed_by = ? AND lease_expires_at > ? AND post_started_at IS NULL`,
+  [new Date().toISOString(), new Date(Date.now() + DELIVERY_LEASE_MS).toISOString(), row.id, claimOwner, new Date().toISOString()]);
   if (intent.changes !== 1) throw new Error('SLACK_PROVIDER_CHANGE_LEASE_LOST');
 
   const posted = await sendSlackDmMessage({
@@ -98,43 +98,56 @@ async function postProviderChangeDelivery(row: ProviderChangeDelivery, workerId:
         updated_at = ?, claimed_by = NULL, lease_expires_at = NULL, post_started_at = NULL,
         error_category = NULL, next_attempt_at = NULL
     WHERE id = ? AND status = 'processing' AND claimed_by = ?`,
-  [posted.channel, posted.ts, new Date().toISOString(), new Date().toISOString(), row.id, workerId]);
+  [posted.channel, posted.ts, new Date().toISOString(), new Date().toISOString(), row.id, claimOwner]);
   if (updated.changes !== 1) throw new SlackApiFailure('SLACK_PROVIDER_CHANGE_LEASE_LOST');
 }
 
 export async function processOneSlackProviderChangeDelivery(workerId: string): Promise<boolean> {
   const db = getDatabase();
+  const claimOwner = `${workerId}:${crypto.randomUUID()}`;
   const now = new Date().toISOString();
   const lease = new Date(Date.now() + DELIVERY_LEASE_MS).toISOString();
   const claim = async () => db.transaction(async (tx) => {
     await tx.execute(`UPDATE slack_provider_change_deliveries SET status = 'failed', error_category = 'SLACK_ATTEMPTS_EXHAUSTED', updated_at = ? WHERE status = 'pending' AND attempt_count >= ?`, [now, MAX_ATTEMPTS]);
     await tx.execute(`UPDATE slack_provider_change_deliveries SET status = 'failed', claimed_by = NULL, lease_expires_at = NULL, updated_at = ?, error_category = 'SLACK_DELIVERY_UNCERTAIN' WHERE status = 'processing' AND lease_expires_at < ? AND post_started_at IS NOT NULL`, [now, now]);
     await tx.execute(`UPDATE slack_provider_change_deliveries SET status = 'pending', claimed_by = NULL, lease_expires_at = NULL, post_started_at = NULL, next_attempt_at = ? WHERE status = 'processing' AND lease_expires_at < ? AND post_started_at IS NULL AND attempt_count < ?`, [slackRetryAt(1), now, MAX_ATTEMPTS]);
+    await tx.execute(`
+      UPDATE slack_provider_change_deliveries SET status = 'failed', claimed_by = NULL, lease_expires_at = NULL,
+        next_attempt_at = NULL, error_category = 'DELIVERY_LEASE_EXPIRED', updated_at = ?
+      WHERE status = 'processing' AND lease_expires_at < ? AND post_started_at IS NULL AND attempt_count >= ?
+    `, [now, now, MAX_ATTEMPTS]);
     const row = await tx.queryOne<ProviderChangeDelivery>(`SELECT d.* FROM slack_provider_change_deliveries d
       WHERE d.status = 'pending' AND d.attempt_count < ? AND (d.next_attempt_at IS NULL OR d.next_attempt_at <= ?)
       AND NOT EXISTS (SELECT 1 FROM slack_connections sc WHERE sc.id = d.slack_connection_id AND sc.rate_limit_until > ?)
       ORDER BY d.created_at LIMIT 1`, [MAX_ATTEMPTS, now, now]);
     if (!row) return undefined;
-    const claimed = await tx.execute(`UPDATE slack_provider_change_deliveries SET status = 'processing', claimed_by = ?, lease_expires_at = ?, attempt_count = attempt_count + 1, updated_at = ? WHERE id = ? AND status = 'pending'`, [workerId, lease, now, row.id]);
+    const claimed = await tx.execute(`UPDATE slack_provider_change_deliveries SET status = 'processing', claimed_by = ?, lease_expires_at = ?, attempt_count = attempt_count + 1, updated_at = ? WHERE id = ? AND status = 'pending'`, [claimOwner, lease, now, row.id]);
     return claimed.changes === 1 ? { ...row, attempt_count: row.attempt_count + 1 } : undefined;
   });
   const row = db.engine === 'postgres' ? await claim() : await withSqliteClaimLock(claim);
   if (!row) return false;
   try {
-    await postProviderChangeDelivery(row, workerId);
+    await postProviderChangeDelivery(row, claimOwner);
   } catch (error) {
     const code = slackErrorCategory(error);
-    if (error instanceof SlackApiFailure && (code === 'SLACK_HTTP_429' || /RATELIMITED|RATE_LIMITED/.test(code))) {
-      const cooldown = slackRetryAt(row.attempt_count, error.retryAfterMs);
-      await db.execute(`UPDATE slack_connections SET rate_limit_until = ? WHERE id = ? AND workspace_id = ?
-        AND (rate_limit_until IS NULL OR rate_limit_until < ?)`, [cooldown, row.slack_connection_id, row.workspace_id, cooldown]);
-    }
     const uncertain = /^(SLACK_NETWORK_FAILED|SLACK_RESPONSE_INVALID|SLACK_MESSAGE_RESULT_INVALID|SLACK_HTTP_5\d\d|SLACK_API_(INTERNAL_ERROR|FATAL_ERROR|SERVICE_UNAVAILABLE))$/.test(code);
     const terminal = row.attempt_count >= MAX_ATTEMPTS || !isRetryableSlackFailure(error) || uncertain;
     const nextAttempt = terminal ? null : slackRetryAt(row.attempt_count, error instanceof SlackApiFailure ? error.retryAfterMs : 0);
     const category = uncertain ? 'SLACK_DELIVERY_UNCERTAIN' : code;
-    await db.execute(`UPDATE slack_provider_change_deliveries SET status = ?, error_category = ?, next_attempt_at = ?, claimed_by = NULL, lease_expires_at = NULL, post_started_at = NULL, updated_at = ? WHERE id = ? AND status = 'processing' AND claimed_by = ?`, [terminal ? 'failed' : 'pending', category, nextAttempt, new Date().toISOString(), row.id, workerId]);
-    logger.warn('slack_provider_change_delivery_failed', { workspaceId: row.workspace_id, deliveryId: row.id, attempt: row.attempt_count, category });
+    const rejected = await db.transaction(async (tx) => {
+      const updated = await tx.execute(`UPDATE slack_provider_change_deliveries SET status = ?, error_category = ?,
+        next_attempt_at = ?, claimed_by = NULL, lease_expires_at = NULL, post_started_at = NULL, updated_at = ?
+        WHERE id = ? AND status = 'processing' AND claimed_by = ?`,
+      [terminal ? 'failed' : 'pending', category, nextAttempt, new Date().toISOString(), row.id, claimOwner]);
+      if (updated.changes !== 1) return false;
+      if (error instanceof SlackApiFailure && (code === 'SLACK_HTTP_429' || /RATELIMITED|RATE_LIMITED/.test(code))) {
+        const cooldown = slackRetryAt(row.attempt_count, error.retryAfterMs);
+        await tx.execute(`UPDATE slack_connections SET rate_limit_until = ? WHERE id = ? AND workspace_id = ?
+          AND (rate_limit_until IS NULL OR rate_limit_until < ?)`, [cooldown, row.slack_connection_id, row.workspace_id, cooldown]);
+      }
+      return true;
+    });
+    if (rejected) logger.warn('slack_provider_change_delivery_failed', { workspaceId: row.workspace_id, deliveryId: row.id, attempt: row.attempt_count, category });
   }
   return true;
 }

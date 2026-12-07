@@ -65,7 +65,7 @@ describe('Slack provider-change notifications', () => {
     expect(await db.queryOne<{ count: number }>('SELECT COUNT(*) AS count FROM slack_provider_change_deliveries')).toEqual({ count: 1 });
   });
 
-  it('marks exhausted provider-change deliveries terminal without calling Slack', async () => {
+  it.each(['pending', 'expired before send', 'expired after send intent'] as const)('marks exhausted provider-change deliveries terminal without calling Slack (%s)', async (state) => {
     const fixture = await slackFixture('provider-change-exhausted');
     const db = getDatabase();
     const now = timestamp();
@@ -80,12 +80,19 @@ describe('Slack provider-change notifications', () => {
       (id, source_id, provider_id, entry_key, title, description, source_locator, source_url, content_hash, evidence_json, first_seen_at, last_seen_at)
       VALUES (?, 'pcs_exhausted', 'openai', 'exhausted', 'Exhausted change', 'Review-only change.', 'test', 'https://developers.openai.com/api/docs/deprecations', ?, '{}', ?, ?)`, ['pce_exhausted', 'b'.repeat(64), now, now]);
     await enqueueProviderChangeSlackNotifications(['pce_exhausted']);
-    await db.execute("UPDATE slack_provider_change_deliveries SET attempt_count = 5 WHERE changelog_entry_id = 'pce_exhausted'");
+    const expired = state !== 'pending';
+    await db.execute(`UPDATE slack_provider_change_deliveries
+      SET attempt_count = 5, status = ?, claimed_by = ?, lease_expires_at = ?, post_started_at = ?
+      WHERE changelog_entry_id = 'pce_exhausted'`,
+    [expired ? 'processing' : 'pending', expired ? 'old-worker' : null, expired ? '2000-01-01T00:00:00.000Z' : null,
+      state === 'expired after send intent' ? now : null]);
 
     const slack = mockSlackSuccess();
     await expect(processOneSlackProviderChangeDelivery('provider-change-worker')).resolves.toBe(false);
     expect(slack.calls).toHaveLength(0);
+    const expectedCode = state === 'expired after send intent' ? 'SLACK_DELIVERY_UNCERTAIN'
+      : expired ? 'DELIVERY_LEASE_EXPIRED' : 'SLACK_ATTEMPTS_EXHAUSTED';
     expect(await db.queryOne<{ status: string; error_category: string }>("SELECT status, error_category FROM slack_provider_change_deliveries WHERE changelog_entry_id = 'pce_exhausted'"))
-      .toEqual({ status: 'failed', error_category: 'SLACK_ATTEMPTS_EXHAUSTED' });
+      .toEqual({ status: 'failed', error_category: expectedCode });
   });
 });

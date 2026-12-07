@@ -19,11 +19,11 @@ Evidence date 2026-12-07 (Asia/Calcutta). Production decision **NO-GO**.
 | D — Historical restore environment | PENDING | Disposable PostgreSQL 17.2 and a verified synthetic restore are available. The actual historical schema-only dump, role definitions and ledger are required to build a faithful historical fixture. |
 | E — Forward-only reconciliation | IN PROGRESS | Added a synthetic upgrade regression in `tests/postgres-migration-rehearsal.integration.test.ts`. No migration registration decision or SQL remediation is justified until the historical definitions are compared and the actual upgrade runs. |
 | F — Historical upgrade | BLOCKED | Synthetic upgrade applied five pending migrations, reran with zero pending, and preserved prior ledger rows and user/OAuth rows. Historical compatibility and tenant data preservation require the real schema and equivalent roles. |
-| G — Release validation | IN PROGRESS | `4848f2b7` full Vitest passed 1,794 tests, with 24 skipped and 19 TODO. Its production build, TypeScript and ESLint passed. The verification-worker update passed focused and disposable PostgreSQL tests. Exact-candidate full validation is pending. |
+| G — Release validation | IN PROGRESS | `5bb661cb` passed full Vitest with 1,798 tests, TypeScript, ESLint, production build, and 21 disposable PostgreSQL tests. The combined candidate requires revalidation after the Slack worker correction. |
 | H — Manifest and evidence | IN PROGRESS | This checkpoint and the catalog SQL are prepared. Candidate SHA and complete release manifest depend on remaining validation and authorization. |
 | I — Hosted CI | IN PROGRESS | The three required jobs passed on the published SHA. The synthetic regression uses the existing rehearsal job. A new commit needs separate push authorization and a new exact-SHA run. |
 | J — Staging | BLOCKED | Vercel shows `my-owl-staging` as a separate SSO-protected project with a canceled latest deployment. The linked Supabase organization inventory shows only the production MY OWL project. An isolated staging database, credentials, integration callbacks, sandbox billing and scheduler target still require verification. |
-| K — Workers and scheduler | IN PROGRESS | Scan, rescan and migration-verification updates require the active claim. GitHub lists no repository or environment Actions variables, so the required `MY_OWL_APP_URL` repository target is absent. Database-owned tenant authorization for the hosted verification worker, Slack delivery recovery and an isolated scheduler test remain open. |
+| K — Workers and scheduler | IN PROGRESS | Scan, rescan, migration verification, and Slack updates bind to the active claim. The scheduler accepted signed requests on the restored synthetic database and rejected unsigned, stale and wrong-path requests. GitHub lists no repository or environment Actions variables, so the required hosted `MY_OWL_APP_URL` target is absent. Hosted verification worker authorization, live Slack acceptance, and hosted scheduler dispatch remain open. |
 | L — Live acceptance | PENDING | Isolated credentials and test identities are required for GitHub and Google login, GitHub App scans and proposals, Slack, email and billing. Local checks and synthetic provider tests supply regression evidence. |
 | M — Recovery | BLOCKED | Timed synthetic restore and restored-application smoke passed. The production Supabase Free-plan dashboard reports no scheduled backups and no PITR. Before a release migration, approve and verify a production backup method and a protected isolated recovery rehearsal with measured recovery objectives. |
 | N — Launch | AUTHORIZATION REQUIRED | Finish the technical gates below, then obtain explicit approval to publish or merge and separately authorize migration and deployment. |
@@ -54,6 +54,8 @@ A timed restore on `60d437d1` took 828 ms for `pg_restore` and 5,128 ms for data
 | `60d437d1-synthetic-recovery-timing.json` | `350FF564C57D7BD2C395559DB384831AC43A89D1B9C3A5BFA3906602A18EC776` |
 | `60d437d1-restored-app-smoke.json` | `BF098355952E1B0728D6A36312500FC6893ECA6E3BBBA31635628E45F0CB8952` |
 
+The built application at `5bb661cb` returned HTTP 200 for a correctly signed scheduler request and 401 for unsigned, expired and wrong-path signatures. The scheduler claimed zero jobs in the empty synthetic fixture, and database row counts matched before and after the test. The evidence file `5bb661cb-signed-scheduler-smoke.json` has SHA-256 `263E29AE86441EB36B8E7B526F237A433D5CB0EF7BE601B348E1D0149FCFF611`. Hosted scheduler dispatch remains pending.
+
 ## Scan worker claim ownership
 
 The existing worker could persist results, mark failure, or release a request after another worker reclaimed its expired lease. The local reproduction on `60d437d1` is in `60d437d1-scan-lease-repro.json` (SHA-256 `372A3FB8A489DBD41CC9FFBFF89CE7158DFC5546F67CE16E8C2E5E6E0FFAFF91`).
@@ -68,7 +70,15 @@ Three regressions reproduced on `4848f2b7`. A replaced attempt could finish a ne
 
 Each claim now uses a unique owner ID. Lease renewal, result and failure writes, patch evidence and local proposal persistence require the current claim. Short database transactions bind the active job and requester membership. New provider writes check the lease before dispatch, with existing deterministic draft reconciliation covering previously dispatched requests. Duplicate enqueue preserves the pending or processing job and retries reset terminal failures atomically.
 
-The local tests do not provision a PostgreSQL worker role or authorize production proposals. The production worker guard still requires the database-owned authorization context. Slack delivery recovery and live integration acceptance remain separate gates.
+The production worker guard still requires a database-owned authorization context. Live integration acceptance remains pending.
+
+## Slack worker claim ownership
+
+Three failures reproduced on `5bb661cb`. An expired notification attempt posted under a replacement claim with the same worker ID, an expired interaction could finish a replacement claim, and a provider-change delivery could stay in processing after its last pre-send lease expired.
+
+Finding notifications, provider-change notifications, and interactions use a unique claim owner per attempt. Send intent requires an unexpired claim with no prior send intent. Delivery state and connection cooldown update together under that owner. Interactions guard renewal, migration binding, and completion. The provider-change worker marks an exhausted pre-send delivery terminal. These changes use the existing queue columns.
+
+The five Slack suites passed 84 tests with mocked provider transport. The first worktree attempt passed 81 tests and hit three SQLite fixture foreign-key failures because it ran with default seeding suppressed. The repeat used the suite's standard synthetic fixtures. Workspace TypeScript, ESLint, the redacted Slack-diff Gitleaks scan, and Git whitespace checks passed.
 
 ## Local verification commands
 
@@ -82,6 +92,8 @@ The local tests do not provision a PostgreSQL worker role or authorize productio
 | Updated migration and scan-claim rehearsal | 4 tests passed on PostgreSQL 17.2 with the guarded disposable target. |
 | Rescan ownership and regression checks | 5 files and 48 tests passed in the release worktree. Both rescan queues also passed the four-test guarded PostgreSQL rehearsal. |
 | `pnpm test` at `4848f2b7` | 238 files passed, 4 skipped. 1,794 tests passed, 24 skipped, 19 TODO. |
+| `pnpm test` at `5bb661cbe6c15ddf8d9a0b2fae56068456766feb` | Exit 0. 238 files passed, 4 skipped. 1,798 tests passed, 25 skipped, 19 TODO. Elapsed 1,632.40 seconds. |
+| Disposable PostgreSQL 17.2 at `5bb661cb` | 5 rehearsal, 14 tenant security, and 2 worker authorization tests passed. |
 | Migration verification and proposal checks | 7 files and 85 tests passed in the release worktree. The guarded PostgreSQL 17.2 rehearsal passed five tests, including claim replacement, expiration and requester revocation. The two database-role denial and authorization tests passed on the disposable role fixture. |
 | `pnpm typecheck` and `pnpm lint` | Both passed. Typecheck and targeted ESLint passed after the integration test was added. |
 | `pnpm audit:prod` and `pnpm audit --prod --audit-level=low` | Both returned zero known vulnerabilities at execution time. |
