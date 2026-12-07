@@ -11,9 +11,15 @@ type RescanJob = {
   status: string;
   attempt_count: number;
   scan_request_id: string | null;
+  rule_candidate_id?: string;
 };
 
+type ClaimedRescanJob = RescanJob & { claimed_at: string };
+type RescanQueue = 'repository_rescan_jobs' | 'provider_rescan_jobs';
+type RescanOutcome = 'queued' | 'failed' | 'lost';
+
 const LEASE_MS = 10 * 60 * 1000;
+const activeClaim = "id = ? AND status = 'processing' AND claimed_at = ? AND attempt_count = ? AND lease_expires_at > ?";
 const NIGHTLY_REASON = 'nightly_rescan';
 const PROVIDER_SOURCE_CHANGE_REASON = 'provider_source_changed';
 
@@ -166,7 +172,7 @@ export async function enqueueNightlyRescans(now = new Date()): Promise<number> {
   return queued;
 }
 
-async function claimJobs(limit: number, options: { includeScheduled: boolean; includeProviderChanges: boolean }, now = new Date()): Promise<RescanJob[]> {
+async function claimJobs(limit: number, options: { includeScheduled: boolean; includeProviderChanges: boolean }, now = new Date()): Promise<ClaimedRescanJob[]> {
   const db = getDatabase();
   const nowIso = now.toISOString();
   const lease = new Date(now.getTime() + LEASE_MS).toISOString();
@@ -187,7 +193,7 @@ async function claimJobs(limit: number, options: { includeScheduled: boolean; in
       FROM repository_rescan_jobs
       WHERE status = 'pending' AND reason IN (${placeholders})
       ORDER BY created_at ASC
-      LIMIT ?
+      LIMIT ?${tx.engine === 'postgres' ? ' FOR UPDATE SKIP LOCKED' : ''}
     `, [...reasons, limit]);
     if (jobs.length === 0) return [];
     const jobPlaceholders = jobs.map(() => '?').join(', ');
@@ -196,7 +202,7 @@ async function claimJobs(limit: number, options: { includeScheduled: boolean; in
       SET status = 'processing', claimed_at = ?, lease_expires_at = ?, attempt_count = attempt_count + 1, updated_at = ?
       WHERE id IN (${jobPlaceholders})
     `, [nowIso, lease, nowIso, ...jobs.map((job) => job.id)]);
-    return jobs;
+    return jobs.map((job) => ({ ...job, claimed_at: nowIso, attempt_count: job.attempt_count + 1 }));
   });
 }
 
@@ -243,7 +249,7 @@ async function enqueueScanForRepository(tx: DatabaseAdapter, job: RescanJob, now
     : job.reason === PROVIDER_SOURCE_CHANGE_REASON
       ? 'provider_change'
       : 'new_rule';
-  const ruleCandidateId = 'rule_candidate_id' in job ? (job as RescanJob & { rule_candidate_id: string }).rule_candidate_id : null;
+  const ruleCandidateId = job.rule_candidate_id ?? null;
   if (existing) {
     // An in-flight scan already covers this commit. Keep its claim intact.
     const reopened = await tx.execute(`
@@ -268,6 +274,38 @@ async function enqueueScanForRepository(tx: DatabaseAdapter, job: RescanJob, now
   return scanRequestId;
 }
 
+async function processClaimedRescan(db: DatabaseAdapter, queue: RescanQueue, job: ClaimedRescanJob): Promise<RescanOutcome> {
+  const claim = [job.id, job.claimed_at, job.attempt_count];
+  try {
+    const targetSha = await resolveCurrentHeadSha(job.repository_id, job.workspace_id);
+    const queued = await db.transaction(async (tx) => {
+      const now = new Date().toISOString();
+      const lock = tx.engine === 'postgres' ? ' FOR UPDATE' : '';
+      const active = await tx.queryOne(`SELECT id FROM ${queue} WHERE ${activeClaim}${lock}`, [...claim, now]);
+      if (!active) return false;
+      const scanRequestId = await enqueueScanForRepository(tx, job, now, targetSha);
+      await tx.execute(`
+        UPDATE ${queue}
+        SET status = 'queued', scan_request_id = ?, claimed_at = NULL, lease_expires_at = NULL,
+            updated_at = ?, last_error_code = NULL, last_error_message = NULL
+        WHERE id = ?
+      `, [scanRequestId, now, job.id]);
+      return true;
+    });
+    return queued ? 'queued' : 'lost';
+  } catch (error) {
+    const category = error instanceof Error && /^[A-Z0-9_:-]{1,100}$/.test(error.message) ? error.message : 'RESCAN_QUEUE_FAILED';
+    const now = new Date().toISOString();
+    const failed = await db.execute(`
+      UPDATE ${queue}
+      SET status = CASE WHEN attempt_count >= 5 THEN 'failed' ELSE 'pending' END,
+          claimed_at = NULL, lease_expires_at = NULL, last_error_code = ?, last_error_message = ?, updated_at = ?
+      WHERE ${activeClaim}
+    `, [category, category, now, ...claim, now]);
+    return failed.changes === 1 ? 'failed' : 'lost';
+  }
+}
+
 async function processApprovedRuleRescans(limit: number): Promise<{ queued: number; failed: number }> {
   const db = getDatabase();
   const now = new Date().toISOString();
@@ -276,7 +314,7 @@ async function processApprovedRuleRescans(limit: number): Promise<{ queued: numb
     SET status = 'pending', claimed_at = NULL, lease_expires_at = NULL, updated_at = ?
     WHERE status = 'processing' AND lease_expires_at IS NOT NULL AND lease_expires_at < ?
   `, [now, now]);
-  const jobs = await db.query<RescanJob & { rule_candidate_id: string }>(`
+  const jobs = await db.query<RescanJob>(`
     SELECT id, workspace_id, repository_id, reason, status, attempt_count, scan_request_id, rule_candidate_id
     FROM provider_rescan_jobs
     WHERE status = 'pending'
@@ -286,31 +324,20 @@ async function processApprovedRuleRescans(limit: number): Promise<{ queued: numb
   let queued = 0;
   let failed = 0;
   for (const job of jobs) {
-    const claimed = await db.execute(`
+    const claimedAt = new Date();
+    const claimedAtIso = claimedAt.toISOString();
+    const claimed = await db.queryOne<{ attempt_count: number }>(`
       UPDATE provider_rescan_jobs
       SET status = 'processing', attempt_count = attempt_count + 1, claimed_at = ?, lease_expires_at = ?, updated_at = ?
       WHERE id = ? AND status = 'pending'
-    `, [now, new Date(Date.now() + LEASE_MS).toISOString(), now, job.id]);
-    if (claimed.changes !== 1) continue;
-    try {
-      const targetSha = await resolveCurrentHeadSha(job.repository_id, job.workspace_id);
-      const scanRequestId = await db.transaction((tx) => enqueueScanForRepository(tx, job, now, targetSha));
-      await db.execute(`
-        UPDATE provider_rescan_jobs
-        SET status = 'queued', scan_request_id = ?, claimed_at = NULL, lease_expires_at = NULL, updated_at = ?, last_error_code = NULL, last_error_message = NULL
-        WHERE id = ? AND status = 'processing'
-      `, [scanRequestId, now, job.id]);
-      queued += 1;
-    } catch (error) {
-      const errorCode = error instanceof Error && /^[A-Z0-9_:-]+$/.test(error.message) ? error.message : 'RESCAN_QUEUE_FAILED';
-      await db.execute(`
-        UPDATE provider_rescan_jobs
-        SET status = CASE WHEN attempt_count >= 5 THEN 'failed' ELSE 'pending' END,
-            last_error_code = ?, last_error_message = ?, updated_at = ?
-        WHERE id = ?
-      `, [errorCode, error instanceof Error ? error.message.slice(0, 500) : 'Rescan queue failed.', now, job.id]);
-      failed += 1;
-    }
+      RETURNING attempt_count
+    `, [claimedAtIso, new Date(claimedAt.getTime() + LEASE_MS).toISOString(), claimedAtIso, job.id]);
+    if (!claimed) continue;
+    const result = await processClaimedRescan(db, 'provider_rescan_jobs', {
+      ...job, claimed_at: claimedAtIso, attempt_count: claimed.attempt_count,
+    });
+    if (result === 'queued') queued += 1;
+    if (result === 'failed') failed += 1;
   }
   return { queued, failed };
 }
@@ -362,27 +389,10 @@ export async function processRepositoryRescans(options: { batchSize?: number; ti
   let jobsQueued = 0;
   let jobsFailed = 0;
   const db = getDatabase();
-  const now = new Date().toISOString();
   for (const job of jobs) {
-    try {
-      const targetSha = await resolveCurrentHeadSha(job.repository_id, job.workspace_id);
-      const scanRequestId = await db.transaction((tx) => enqueueScanForRepository(tx, job, now, targetSha));
-      await db.execute(`
-        UPDATE repository_rescan_jobs
-        SET status = 'queued', scan_request_id = ?, claimed_at = NULL, lease_expires_at = NULL, updated_at = ?, last_error_code = NULL, last_error_message = NULL
-        WHERE id = ?
-      `, [scanRequestId, now, job.id]);
-      jobsQueued += 1;
-    } catch (error) {
-      const errorCode = error instanceof Error && /^[A-Z0-9_:-]+$/.test(error.message) ? error.message : 'RESCAN_QUEUE_FAILED';
-      await db.execute(`
-        UPDATE repository_rescan_jobs
-        SET status = CASE WHEN attempt_count >= 5 THEN 'failed' ELSE 'pending' END,
-            claimed_at = NULL, lease_expires_at = NULL, last_error_code = ?, last_error_message = ?, updated_at = ?
-        WHERE id = ?
-      `, [errorCode, error instanceof Error ? error.message.slice(0, 500) : 'Rescan queue failed.', now, job.id]);
-      jobsFailed += 1;
-    }
+    const result = await processClaimedRescan(db, 'repository_rescan_jobs', job);
+    if (result === 'queued') jobsQueued += 1;
+    if (result === 'failed') jobsFailed += 1;
   }
   let scanWorker: unknown;
   const totalQueued = jobsQueued + approved.queued;

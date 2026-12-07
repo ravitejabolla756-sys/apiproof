@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRepository, createScanRequest, createWorkspaceWithInstallation } from './helpers/scan-worker-fixtures.js';
+import { createRepository, createScanRequest, createWorkspaceWithInstallation, deferred } from './helpers/scan-worker-fixtures.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+
+const { getDefaultBranch } = vi.hoisted(() => ({
+  getDefaultBranch: vi.fn<() => Promise<{ name: string; sha: string }>>(),
+}));
 import type * as GitHubModule from '../apps/web/src/lib/server/github.js';
 import type * as CoreModule from '@apiproof/core';
 import * as AnalyzerModule from '@apiproof/analyzers';
@@ -14,7 +18,7 @@ vi.mock('../apps/web/src/lib/server/github.js', async (importOriginal) => ({
 vi.mock('@apiproof/core', async (importOriginal) => ({
   ...(await importOriginal<typeof CoreModule>()),
   NodeGitHubAppTokenProvider: vi.fn(function (this: object) { Object.assign(this, { getInstallationToken: vi.fn().mockResolvedValue('ghs_mock_token') }); }),
-  GitHubAppSourceControlProvider: vi.fn(function (this: object) { Object.assign(this, { getDefaultBranch: vi.fn().mockResolvedValue({ name: 'main', sha: 'd'.repeat(40) }) }); }),
+  GitHubAppSourceControlProvider: vi.fn(function (this: object) { Object.assign(this, { getDefaultBranch }); }),
   loadGitHubAppConfig: vi.fn().mockReturnValue({ enabled: true, appId: '12345', appSlug: 'apiproof-test', privateKey: 'test-key' }),
 }));
 
@@ -48,6 +52,7 @@ describe('provider rescan worker orchestration', () => {
     process.env.GITHUB_APP_PRIVATE_KEY = 'test-key';
     if (fs.existsSync(DB_PATH)) fs.unlinkSync(DB_PATH);
     initDatabase(DB_PATH);
+    getDefaultBranch.mockResolvedValue({ name: 'main', sha: 'd'.repeat(40) });
     vi.mocked(fetchRemoteRepositoryFiles).mockResolvedValue({
       files: new Map([['package.json', '{"dependencies":{}}']]), headSha: 'd'.repeat(40), defaultBranch: 'main',
     });
@@ -156,6 +161,61 @@ describe('provider rescan worker orchestration', () => {
       .toEqual({ status: 'queued', scan_request_id: requestId });
     expect(await db.queryOne('SELECT status, attempt_count, claimed_at, lease_expires_at FROM github_scan_requests WHERE id = ?', [requestId]))
       .toEqual({ status: 'processing', attempt_count: 1, claimed_at: now, lease_expires_at: expiresAt });
+  });
+
+  it.each(['success', 'failure'] as const)('ignores stale rescan %s after the request is reclaimed', async (outcome) => {
+    const db = getDatabase();
+    const { userId, workspaceId } = await createWorkspaceWithInstallation('rescan-reclaim@example.test', 'rescan-reclaim');
+    const repoId = await createRepository(workspaceId, userId);
+    const now = new Date().toISOString();
+    await db.execute(`
+      INSERT INTO scans (id, repository_id, sha, status, provider, started_at, completed_at)
+      VALUES (?, ?, ?, 'completed', 'multi-provider', ?, ?)
+    `, [randomId('scan'), repoId, 'b'.repeat(40), now, now]);
+    await db.execute(`
+      INSERT INTO repository_rescan_jobs (id, workspace_id, repository_id, reason, created_at, updated_at)
+      VALUES (?, ?, ?, 'provider_source_changed', ?, ?)
+    `, [randomId('rescan'), workspaceId, repoId, now, now]);
+
+    const oldHead = deferred<{ name: string; sha: string }>();
+    const newHead = deferred<{ name: string; sha: string }>();
+    const oldStarted = deferred<void>();
+    const newStarted = deferred<void>();
+    getDefaultBranch.mockImplementationOnce(() => {
+      oldStarted.resolve();
+      return oldHead.promise;
+    }).mockImplementationOnce(() => {
+      newStarted.resolve();
+      return newHead.promise;
+    });
+    const currentHead = { name: 'main', sha: 'd'.repeat(40) };
+    const run = () => processRepositoryRescans({ batchSize: 1, includeScheduled: false });
+    const original = run();
+    let reclaimed: ReturnType<typeof run> | undefined;
+    try {
+      expect(await Promise.race([oldStarted.promise, original])).toBeUndefined();
+      await db.execute('UPDATE repository_rescan_jobs SET lease_expires_at = ? WHERE repository_id = ?', [
+        '2000-01-01T00:00:00.000Z', repoId,
+      ]);
+      reclaimed = run();
+      expect(await Promise.race([newStarted.promise, reclaimed])).toBeUndefined();
+      if (outcome === 'success') oldHead.resolve({ name: 'main', sha: 'c'.repeat(40) });
+      else oldHead.reject(new Error('Synthetic stale head lookup failure'));
+
+      expect(await original).toMatchObject({ jobsQueued: 0, jobsFailed: 0 });
+      expect(await db.queryOne('SELECT status, attempt_count FROM repository_rescan_jobs WHERE repository_id = ?', [repoId]))
+        .toEqual({ status: 'processing', attempt_count: 2 });
+      expect(await db.query('SELECT id FROM github_scan_requests WHERE repository_id = ?', [repoId])).toEqual([]);
+
+      newHead.resolve(currentHead);
+      expect(await reclaimed).toMatchObject({ jobsQueued: 1, jobsFailed: 0 });
+      expect(await db.query('SELECT commit_sha FROM github_scan_requests WHERE repository_id = ?', [repoId]))
+        .toEqual([{ commit_sha: currentHead.sha }]);
+    } finally {
+      oldHead.resolve(currentHead);
+      newHead.resolve(currentHead);
+      await Promise.allSettled([original, reclaimed]);
+    }
   });
 
   it('requeues completed approved-rule jobs when an authoritative provider source changes', async () => {

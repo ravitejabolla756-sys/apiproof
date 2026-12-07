@@ -3,6 +3,16 @@ import { getDatabase } from '../../apps/web/src/lib/server/db/index.js';
 import { createUserWithSession } from '../../apps/web/src/lib/server/auth.js';
 import { getDefaultWorkspaceForUser } from '../../apps/web/src/lib/server/workspace-service.js';
 
+export function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((accept, decline) => {
+    resolve = accept;
+    reject = decline;
+  });
+  return { promise, resolve, reject };
+}
+
 export function randomId(prefix: string): string {
   return `${prefix}_${crypto.randomBytes(6).toString('hex')}`;
 }

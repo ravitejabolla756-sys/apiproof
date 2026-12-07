@@ -72,7 +72,7 @@ import { getDefaultWorkspaceForUser } from '../apps/web/src/lib/server/workspace
 import { processPendingGitHubScans } from '../apps/web/src/lib/server/scan-worker.js';
 import { fetchRemoteRepositoryFiles } from '../apps/web/src/lib/server/github.js';
 import { POST as workerPostHandler, GET as workerGetHandler, DELETE as workerDeleteHandler } from '../apps/web/src/app/api/internal/scan-worker/route.js';
-import { createRepository, createScanRequest, createWorkspaceWithInstallation, makeEmptyFilesResult, randomId } from './helpers/scan-worker-fixtures.js';
+import { createRepository, createScanRequest, createWorkspaceWithInstallation, deferred, makeEmptyFilesResult, randomId } from './helpers/scan-worker-fixtures.js';
 
 // ---------------------------------------------------------------------------
 // Test database path
@@ -89,16 +89,6 @@ const mockFetchRemoteFiles = vi.mocked(fetchRemoteRepositoryFiles);
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((accept, decline) => {
-    resolve = accept;
-    reject = decline;
-  });
-  return { promise, resolve, reject };
-}
 
 // ---------------------------------------------------------------------------
 // Test suite

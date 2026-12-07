@@ -5,6 +5,8 @@ import { emailVerificationMigrations } from '../apps/web/src/lib/server/db/email
 import { googleOAuthMigrations } from '../apps/web/src/lib/server/db/google-oauth-migration.js';
 import { githubLoginMigrations } from '../apps/web/src/lib/server/db/github-login-migration.js';
 import type { DatabaseAdapter } from '../apps/web/src/lib/server/db/types.js';
+import * as database from '../apps/web/src/lib/server/db/index.js';
+import { processRepositoryRescans } from '../apps/web/src/lib/server/repository-rescan-worker.js';
 import {
   completeScanWorkerJob,
   lockScanWorkerJob,
@@ -172,6 +174,44 @@ suite('PostgreSQL fresh application migration rehearsal', () => {
           UPDATE github_scan_requests SET attempt_count = ?, claimed_at = ?, lease_expires_at = ? WHERE id = ?
         `, [current.attempt_count, current.claimed_at, new Date(Date.now() + 60_000).toISOString(), current.id]);
         await expectRejected();
+
+        // An existing completed baseline can be reused by both rescan queues.
+        // Neither queue may clear the current scan's active claim.
+        await tx.execute("UPDATE scans SET status = 'completed' WHERE id = 'lease-scan'");
+        await tx.execute(`
+          INSERT INTO repository_rescan_jobs (id, workspace_id, repository_id, reason, created_at, updated_at)
+          VALUES ('lease-rescan', 'lease-ws', ?, 'provider_source_changed', ?, ?)
+        `, [current.repository_id, current.claimed_at, current.claimed_at]);
+        await tx.execute(`
+          INSERT INTO provider_change_sources (id, provider_id, source_url, source_type, adapter_id, created_at, updated_at)
+          VALUES ('lease-source', 'openai', 'https://provider.example.test/changes', 'official-changelog', 'openai', ?, ?)
+        `, [current.claimed_at, current.claimed_at]);
+        await tx.execute(`
+          INSERT INTO provider_changelog_entries
+            (id, source_id, provider_id, entry_key, title, description, source_locator, source_url, content_hash, evidence_json, first_seen_at, last_seen_at)
+          VALUES ('lease-entry', 'lease-source', 'openai', 'fixture', 'Fixture', 'Fixture', 'item',
+            'https://provider.example.test/changes', 'synthetic', '{}', ?, ?)
+        `, [current.claimed_at, current.claimed_at]);
+        await tx.execute(`
+          INSERT INTO provider_rule_candidates (id, changelog_entry_id, provider_id, candidate_fingerprint, payload_json, created_at, updated_at)
+          VALUES ('lease-rule', 'lease-entry', 'openai', 'synthetic', '{}', ?, ?)
+        `, [current.claimed_at, current.claimed_at]);
+        await tx.execute(`
+          INSERT INTO provider_rescan_jobs (id, workspace_id, repository_id, rule_candidate_id, reason, created_at, updated_at)
+          VALUES ('lease-provider-rescan', 'lease-ws', ?, 'lease-rule', 'new_rule_approved', ?, ?)
+        `, [current.repository_id, current.claimed_at, current.claimed_at]);
+
+        const adapter = vi.spyOn(database, 'getDatabase').mockReturnValue(tx);
+        try {
+          expect(await processRepositoryRescans({ batchSize: 1, includeScheduled: false }))
+            .toMatchObject({ jobsQueued: 2, jobsFailed: 0, scanWorker: { jobsClaimed: 0 } });
+        } finally {
+          adapter.mockRestore();
+        }
+        expect(await tx.query(`
+          SELECT status, scan_request_id FROM repository_rescan_jobs WHERE id = 'lease-rescan'
+          UNION ALL SELECT status, scan_request_id FROM provider_rescan_jobs WHERE id = 'lease-provider-rescan'
+        `)).toEqual(Array.from({ length: 2 }, () => ({ status: 'queued', scan_request_id: current.id })));
         expect(await lockScanWorkerJob(tx, current)).toBe(true);
         expect(await completeScanWorkerJob(tx, current)).toBe(true);
         expect(await completeScanWorkerJob(tx, current)).toBe(false);
