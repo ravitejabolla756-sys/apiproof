@@ -17,6 +17,7 @@ import { requireMigrationAccess, getWorkspaceGitHubInstallation } from './worksp
 import { checkWorkspaceLimit, recordWorkspaceUsage } from './billing/service.js';
 import { validatePersistedMigrationEvidence, verifyMigrationForProposal } from './migration-verification.js';
 import { describeMigrationProof } from './migration-proof.js';
+import { VerificationLeaseLostError, type VerificationDbOperation, type VerificationLease } from './verification-job-lease.js';
 
 export interface ProposalResult {
   pullRequestId: string;
@@ -37,22 +38,24 @@ export async function createGitHubProposal(
   userId: string,
   customTransport?: GitHubControlledWriteTransport,
   sessionId?: string,
+  lease?: VerificationLease,
 ): Promise<ProposalResult> {
   const db = getDatabase();
 
   // A queued worker must not reach this user-bound path until a database-
   // verifiable worker identity exists. Fail before reading migration data.
-  if (process.env.NODE_ENV === 'production' && !sessionId?.trim()) {
+  if (process.env.NODE_ENV === 'production' && (lease || !sessionId?.trim())) {
     throw new Error('PROPOSAL_WORKER_DATABASE_AUTH_UNAVAILABLE');
   }
+  await lease?.assertActive();
 
   // 1. Fetch migration and verify workspace access (central authorization / IDOR protection)
   const { migration: rawMigration, repository: repo, workspace } = await requireMigrationAccess(migrationId, userId);
 
-  const runTenantDb = <T>(operation: (tx: ReturnType<typeof getDatabase>) => Promise<T>) =>
+  const runTenantDb: VerificationDbOperation = lease?.run ?? ((operation) =>
     db.engine === 'sqlite'
       ? operation(db)
-      : withPostgresTenantContext(db, userId, workspace.id, operation, sessionId);
+      : withPostgresTenantContext(db, userId, workspace.id, operation, sessionId));
 
   // 1a. Billing limit check (runs after workspace authorization)
   const limitCheck = await runTenantDb((tx) => checkWorkspaceLimit(workspace.id, 'draft_prs', tx));
@@ -198,7 +201,10 @@ export async function createGitHubProposal(
   }
 
   // 3. Apply the deterministic patch to the exact source snapshot and run execution verification.
-  const verified = await verifyMigrationForProposal({ migration: { ...rawMigration, baseline_sha: baselineSha }, finding: { ...finding, source_digest: finding.source_digest }, repo });
+  const verified = await verifyMigrationForProposal({
+    migration: { ...rawMigration, baseline_sha: baselineSha }, finding: { ...finding, source_digest: finding.source_digest },
+    repo, runDb: runTenantDb,
+  });
   migration.patch_digest = verified.patchDigest;
   migration.patch_content = JSON.stringify(verified.patchContent);
 
@@ -281,14 +287,18 @@ ${describeMigrationProof(JSON.stringify(verified.wrapper))}
         url: remotePr.url,
         patchDigest: migration.patch_digest,
         sessionId,
+        lease,
       });
     }
   }
 
   let prResult: { number: number; url: string };
   try {
+    await lease?.assertActive();
     await transport.createBranchRef(branchName, writeRequest.baseline.exactSha);
+    await lease?.assertActive();
     await transport.createCommit(branchName, writeRequest.migration.patchContent, title, writeRequest.baseline.exactSha);
+    await lease?.assertActive();
     prResult = await transport.createPullRequest({
       branch: branchName,
       title,
@@ -297,6 +307,7 @@ ${describeMigrationProof(JSON.stringify(verified.wrapper))}
       draft: true,
     });
   } catch (err: unknown) {
+    if (err instanceof VerificationLeaseLostError) throw err;
     // GAP 3: Check if a concurrent proposal created the PR in DB or on GitHub
     const concurrentDbPr = await runTenantDb((tx) => tx.queryOne<{
       id: string;
@@ -346,6 +357,7 @@ ${describeMigrationProof(JSON.stringify(verified.wrapper))}
           url: remotePr.url,
           patchDigest: migration.patch_digest,
           sessionId,
+          lease,
         });
       }
     }
@@ -367,6 +379,7 @@ ${describeMigrationProof(JSON.stringify(verified.wrapper))}
     url: prResult.url,
     patchDigest: migration.patch_digest,
     sessionId,
+    lease,
   });
 }
 
@@ -386,14 +399,16 @@ async function persistPullRequestRecord(
     url: string;
     patchDigest: string;
     sessionId?: string | undefined;
+    lease?: VerificationLease | undefined;
   }
 ): Promise<ProposalResult> {
   const pullRequestId = `pr_${crypto.randomBytes(12).toString('hex')}`;
   const now = new Date().toISOString();
+  const runDb: VerificationDbOperation = params.lease?.run ?? ((operation) =>
+    withPostgresTenantContext(db, params.userId, params.workspaceId, operation, params.sessionId));
 
   try {
-    await withPostgresTenantContext(db, params.userId, params.workspaceId, async (tenantTx) => {
-      const tx = tenantTx;
+    await runDb(async (tx) => {
       await tx.execute(`
         INSERT INTO pull_requests (
           id, migration_id, repository_id, number, title, branch_name, base_branch, url, state, created_at
@@ -426,9 +441,9 @@ async function persistPullRequestRecord(
         `Opened review-only Draft PR #${params.prNumber} for ${params.changeId}.`,
         now,
       ]);
-      await recordWorkspaceUsage(params.workspaceId, 'draft_prs', undefined, tenantTx);
-      await recordWorkspaceUsage(params.workspaceId, 'migration_generations', params.migrationId, tenantTx);
-    }, params.sessionId);
+      await recordWorkspaceUsage(params.workspaceId, 'draft_prs', undefined, tx);
+      await recordWorkspaceUsage(params.workspaceId, 'migration_generations', params.migrationId, tx);
+    });
 
     return {
       pullRequestId,
@@ -444,7 +459,8 @@ async function persistPullRequestRecord(
       createdAt: now,
     };
   } catch (err: unknown) {
-    const existingPr = await withPostgresTenantContext(db, params.userId, params.workspaceId, (tx) => tx.queryOne<{
+    if (err instanceof VerificationLeaseLostError) throw err;
+    const existingPr = await runDb((tx) => tx.queryOne<{
       id: string;
       number: number;
       title: string;
@@ -457,7 +473,7 @@ async function persistPullRequestRecord(
       SELECT id, number, title, branch_name, base_branch, url, state, created_at
       FROM pull_requests
       WHERE migration_id = ?
-    `, [params.migrationId]), params.sessionId);
+    `, [params.migrationId]));
 
     if (existingPr) {
       return {

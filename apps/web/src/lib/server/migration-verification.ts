@@ -37,6 +37,7 @@ import { createSyntheticTestFixtureFiles } from './test-fixture-source.js';
 import { digestMigrationProofBundle, readBoundMigrationProof } from './migration-proof.js';
 import { getVerifiedMigrationRecipeForChange } from './migration-recipe-library.js';
 import { deriveMigrationSnapshotScope, isMigrationSnapshotAnalyzerMetadata } from './migration-snapshot-scope.js';
+import { VerificationLeaseLostError, type VerificationDbOperation } from './verification-job-lease.js';
 
 export interface MigrationVerificationOptions {
   sandbox?: ExecutionSandbox;
@@ -66,7 +67,8 @@ export function validateExactMigrationSource(input: { expectedBaselineSha: strin
   if (!input.expectedSourceDigest || digest(input.source) !== input.expectedSourceDigest) throw new Error('SOURCE_DIGEST_MISMATCH: Fetched source does not match scan evidence.');
 }
 
-export async function verifyMigrationForProposal(input: { migration: MigrationVerificationMigration; finding: MigrationVerificationFinding; repo: MigrationVerificationRepo; options?: MigrationVerificationOptions }): Promise<MigrationVerificationResult> {
+export async function verifyMigrationForProposal(input: { migration: MigrationVerificationMigration; finding: MigrationVerificationFinding; repo: MigrationVerificationRepo; options?: MigrationVerificationOptions; runDb?: VerificationDbOperation }): Promise<MigrationVerificationResult> {
+  const runDb: VerificationDbOperation = input.runDb ?? ((operation) => operation(getDatabase()));
   let baselineSha: string | undefined;
   let workspace: Awaited<ReturnType<typeof createSourcePatchWorkspace>> | undefined;
   let provisioning: Awaited<ReturnType<typeof provisionVerificationDependencies>> | undefined;
@@ -77,7 +79,7 @@ export async function verifyMigrationForProposal(input: { migration: MigrationVe
     if (input.repo.lifecycle && input.repo.lifecycle !== 'active') throw new Error('REPOSITORY_NOT_ACTIVE: Historical or disconnected repositories cannot produce migration verification evidence.');
     baselineSha = input.migration.baseline_sha?.trim();
     if (!baselineSha || !/^[a-f0-9]{40}$/i.test(baselineSha)) throw new Error('BASELINE_SHA_INVALID: Migration is not bound to a valid scan commit.');
-    const scan = await getDatabase().queryOne<{ id: string; sha: string; repository_id: string; status: string }>('SELECT id, sha, repository_id, status FROM scans WHERE id = (SELECT scan_id FROM findings WHERE id = ?)', [input.finding.id]);
+    const scan = await runDb((tx) => tx.queryOne<{ id: string; sha: string; repository_id: string; status: string }>('SELECT id, sha, repository_id, status FROM scans WHERE id = (SELECT scan_id FROM findings WHERE id = ?)', [input.finding.id]));
     if (!scan || scan.status !== 'completed' || scan.repository_id !== input.repo.id || scan.sha !== baselineSha) throw new Error('BASELINE_SHA_MISMATCH: Migration baseline does not match the completed scan baseline.');
 
     const plan = MigrationPlanSchema.parse(JSON.parse(input.migration.plan_json));
@@ -167,15 +169,15 @@ export async function verifyMigrationForProposal(input: { migration: MigrationVe
         requiresHumanReview: true,
       });
       const wrapper = { schemaVersion: '1.0', migrationId: input.migration.id, repositoryId: input.repo.github_repository_id, baselineSha, snapshotEvidence, beforeProof: recipeEvidence.beforeProof, afterProof: recipeEvidence.afterProof, report, evidence: null, failureReasons: [incomplete ? 'ANALYSIS_INCOMPLETE' : 'RED_GREEN_COMPATIBILITY_FAILED'] };
-      await getDatabase().execute('UPDATE migrations SET patch_digest = ?, patch_content = ?, patch_diff = ?, verification_report = ?, status = ? WHERE id = ?', [patchDigest, JSON.stringify(patchContent), patchDiff, JSON.stringify(wrapper), incomplete ? 'verification_unavailable' : 'verification_failed', input.migration.id]);
+      await runDb((tx) => tx.execute('UPDATE migrations SET patch_digest = ?, patch_content = ?, patch_diff = ?, verification_report = ?, status = ? WHERE id = ?', [patchDigest, JSON.stringify(patchContent), patchDiff, JSON.stringify(wrapper), incomplete ? 'verification_unavailable' : 'verification_failed', input.migration.id]));
       failurePersisted = true;
       throw new Error(incomplete ? 'VERIFICATION_INCOMPLETE: Recipe-scoped compatibility snapshot is not proven complete.' : 'VERIFICATION_FAILED: Red/green compatibility verification failed.');
     }
 
     // Persist the freshly generated patch before execution. A failed run has
     // patch provenance but no verification evidence and cannot authorize PR creation.
-    await getDatabase().execute(`UPDATE migrations SET patch_digest = ?, patch_content = ?, patch_diff = ?, verification_report = NULL
-      WHERE id = ? AND status <> 'pr_created'`, [patchDigest, JSON.stringify(patchContent), patchDiff, input.migration.id]);
+    await runDb((tx) => tx.execute(`UPDATE migrations SET patch_digest = ?, patch_content = ?, patch_diff = ?, verification_report = NULL
+      WHERE id = ? AND status <> 'pr_created'`, [patchDigest, JSON.stringify(patchContent), patchDiff, input.migration.id]));
 
     const sandbox = input.options?.sandbox ?? (process.env.NODE_ENV === 'test' ? new FakeSandbox() : new DockerSandbox());
     if (process.env.NODE_ENV === 'production' && !(sandbox instanceof DockerSandbox)) {
@@ -227,14 +229,13 @@ export async function verifyMigrationForProposal(input: { migration: MigrationVe
       resultingDigests,
     }) : null;
     const wrapper = { schemaVersion: '1.0', migrationId: input.migration.id, repositoryId: input.repo.github_repository_id, baselineSha, patchDigest, targetFiles, sourceDigests, resultingDigests, snapshotEvidence, beforeProof: recipeEvidence.beforeProof, afterProof: recipeEvidence.afterProof, redGreen, report, evidence, failureReasons: passed && redGreenPassed ? [] : [...workspaceDrift.map((file) => `VERIFICATION_WORKSPACE_MUTATED: ${file}`), report.status, ...redGreen.reasonCodes] };
-    const db = getDatabase();
-    await db.execute('UPDATE migrations SET patch_digest = ?, patch_content = ?, patch_diff = ?, verification_report = ?, status = ? WHERE id = ?', [patchDigest, JSON.stringify(patchContent), patchDiff, JSON.stringify(wrapper), passed && redGreenPassed ? 'verified' : 'verification_failed', input.migration.id]);
+    await runDb((tx) => tx.execute('UPDATE migrations SET patch_digest = ?, patch_content = ?, patch_diff = ?, verification_report = ?, status = ? WHERE id = ?', [patchDigest, JSON.stringify(patchContent), patchDiff, JSON.stringify(wrapper), passed && redGreenPassed ? 'verified' : 'verification_failed', input.migration.id]));
     failurePersisted = true;
     if (!passed || !redGreenPassed || !evidence) throw new Error(`VERIFICATION_FAILED: ${report.status}; red-green=${redGreen.status}`);
     return { patchDigest, patchContent, patchDiff: patch.files.map((file) => file.unifiedDiff).join('\n'), evidence, report, wrapper };
   } catch (error: unknown) {
-    if (!failurePersisted) {
-      await persistVerificationFailure(input, baselineSha, error, attemptedPatch);
+    if (!failurePersisted && !(error instanceof VerificationLeaseLostError)) {
+      await persistVerificationFailure(runDb, input, baselineSha, error, attemptedPatch);
     }
     throw error;
   } finally {
@@ -243,7 +244,7 @@ export async function verifyMigrationForProposal(input: { migration: MigrationVe
   }
 }
 
-async function persistVerificationFailure(input: { migration: MigrationVerificationMigration; repo: MigrationVerificationRepo }, baselineSha: string | undefined, error: unknown, attemptedPatch?: { patchDigest: string; patchContent: Record<string, string>; patchDiff: string; targetFiles: string[]; sourceDigests: Record<string, string>; resultingDigests: Record<string, string> }): Promise<void> {
+async function persistVerificationFailure(runDb: VerificationDbOperation, input: { migration: MigrationVerificationMigration; repo: MigrationVerificationRepo }, baselineSha: string | undefined, error: unknown, attemptedPatch?: { patchDigest: string; patchContent: Record<string, string>; patchDiff: string; targetFiles: string[]; sourceDigests: Record<string, string>; resultingDigests: Record<string, string> }): Promise<void> {
   const reason = error instanceof Error ? error.message : String(error);
   const status = /VERIFICATION_INCOMPLETE|VERIFICATION_WORKSPACE_(?:FILE|SIZE)_LIMIT|GITHUB_TREE_UNAVAILABLE/.test(reason)
     ? 'verification_unavailable'
@@ -278,10 +279,10 @@ async function persistVerificationFailure(input: { migration: MigrationVerificat
     failedAt: new Date().toISOString(),
   };
   if (attemptedPatch) {
-    await getDatabase().execute(`UPDATE migrations SET patch_digest = ?, patch_content = ?, patch_diff = ?, verification_report = ?, status = ? WHERE id = ?`,
-      [attemptedPatch.patchDigest, JSON.stringify(attemptedPatch.patchContent), attemptedPatch.patchDiff, JSON.stringify(wrapper), status, input.migration.id]);
+    await runDb((tx) => tx.execute(`UPDATE migrations SET patch_digest = ?, patch_content = ?, patch_diff = ?, verification_report = ?, status = ? WHERE id = ?`,
+      [attemptedPatch.patchDigest, JSON.stringify(attemptedPatch.patchContent), attemptedPatch.patchDiff, JSON.stringify(wrapper), status, input.migration.id]));
   } else {
-    await getDatabase().execute('UPDATE migrations SET verification_report = ?, status = ? WHERE id = ?', [JSON.stringify(wrapper), status, input.migration.id]);
+    await runDb((tx) => tx.execute('UPDATE migrations SET verification_report = ?, status = ? WHERE id = ?', [JSON.stringify(wrapper), status, input.migration.id]));
   }
 }
 

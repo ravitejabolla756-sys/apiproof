@@ -3,11 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { FakeGitHubWriteTransport, FakeSandbox } from '@apiproof/core';
-import { initDatabase, closeDatabase, getDatabase } from '../apps/web/src/lib/server/db/index.js';
+import { initDatabase, closeDatabase } from '../apps/web/src/lib/server/db/index.js';
 import { createUser, createSession } from '../apps/web/src/lib/server/auth.js';
-import { getDefaultWorkspaceForUser } from '../apps/web/src/lib/server/workspace-service.js';
-import { runRepositoryScan } from '../apps/web/src/lib/server/scan-service.js';
-import { generateMigrationForFinding } from '../apps/web/src/lib/server/planning-service.js';
 import { createGitHubProposal } from '../apps/web/src/lib/server/proposal-service.js';
 import * as proposalService from '../apps/web/src/lib/server/proposal-service.js';
 import { enqueueMigrationProposal } from '../apps/web/src/lib/server/proposal-verification-jobs.js';
@@ -15,7 +12,8 @@ import { processOneMigrationVerificationJob } from '../apps/web/src/lib/server/m
 import { publishVerificationWorkerHeartbeat } from '../apps/web/src/lib/server/verification-worker-registry.js';
 import { GET as proposeRouteGet, POST as proposeRoutePost } from '../apps/web/src/app/api/migrations/propose/route.js';
 import { vi } from 'vitest';
-import { grantTestProposalEntitlement } from './helpers.js';
+import { createProposalRecoveryFixture } from './helpers/proposal-recovery-fixture.js';
+import { deferred } from './helpers/scan-worker-fixtures.js';
 
 const TEST_DB_PATH = path.resolve('.tmp/test-proposal-recovery.db');
 
@@ -43,27 +41,7 @@ describe('Proposal Recovery & Failure-Safety Suite (Gaps 1, 2, 3)', () => {
     delete process.env.APIPROOF_ENABLE_LIVE_GITHUB_WRITE;
   });
 
-  async function setupFixture() {
-    const user = createUser('recovery_tester@example.com', 'Pass12345!', 'Recovery Tester');
-    await getDatabase().execute('UPDATE users SET email_verified_at = ? WHERE id = ?', [new Date().toISOString(), user.id]);
-    const ws = await getDefaultWorkspaceForUser(user.id);
-    await grantTestProposalEntitlement(ws.id);
-    const repoId = 'repo_recovery_fixture';
-
-    db.prepare("UPDATE repositories SET lifecycle = 'historical', origin = 'seeded_fixture' WHERE id = 'repo_apiproof_fixture'").run();
-
-    db.prepare(`
-      INSERT INTO repositories (id, workspace_id, user_id, owner, name, full_name, github_repository_id, default_branch, status, created_at)
-      VALUES (?, ?, ?, 'ravitejabolla756-sys', 'apiproof-github-fixture', 'ravitejabolla756-sys/apiproof-github-fixture', '1363070568', 'main', 'connected', ?)
-    `).run(repoId, ws.id, user.id, new Date().toISOString());
-    db.prepare("UPDATE repositories SET lifecycle = 'active', origin = 'connected' WHERE id = ?").run(repoId);
-
-    const scan = await runRepositoryScan(repoId, user.id);
-    const finding = db.prepare('SELECT id FROM findings WHERE repository_id = ? LIMIT 1').get(repoId) as { id: string };
-    const migration = await generateMigrationForFinding(finding.id, user.id);
-
-    return { user, ws, repoId, migration, baselineSha: scan.sha };
-  }
+  const setupFixture = () => createProposalRecoveryFixture(db);
 
   // =========================================================================
   // GAP 1: REMOTE BRANCH RECONCILIATION
@@ -309,6 +287,79 @@ describe('Proposal Recovery & Failure-Safety Suite (Gaps 1, 2, 3)', () => {
       expect(db.prepare('SELECT status FROM migrations WHERE id = ?').get(migration.id)).toEqual({ status: 'verification_failed' });
       expect(db.prepare('SELECT COUNT(*) AS c FROM pull_requests WHERE migration_id = ?').get(migration.id)).toEqual({ c: 0 });
       run.mockRestore();
+    });
+
+    it.each(['success', 'execution unavailable'] as const)('ignores late %s from a replaced verification claim', async (outcome) => {
+      const { user, migration } = await setupFixture();
+      await markWorkerReady();
+      const queued = await enqueueMigrationProposal(migration.id, user.id);
+      const firstStarted = deferred<void>(), secondStarted = deferred<void>();
+      const firstResult = deferred<Awaited<ReturnType<typeof createGitHubProposal>>>();
+      const secondResult = deferred<Awaited<ReturnType<typeof createGitHubProposal>>>();
+      const projection = (id: string) => ({
+        pullRequestId: id, number: 1, title: 'Synthetic draft', url: 'https://example.test/pr/1',
+        branchName: 'apiproof/fixture', baseBranch: 'main', state: 'draft',
+        humanReviewRequired: true, autoMergeEnabled: false, patchDigest: 'synthetic', createdAt: new Date().toISOString(),
+      });
+      const proposal = vi.spyOn(proposalService, 'createGitHubProposal')
+        .mockImplementationOnce(() => { firstStarted.resolve(); return firstResult.promise; })
+        .mockImplementationOnce(() => { secondStarted.resolve(); return secondResult.promise; });
+      const readJob = () => db.prepare('SELECT status, claimed_by, lease_expires_at, attempt_count, result_json FROM migration_verification_jobs WHERE id = ?').get(queued.jobId);
+      const first = processOneMigrationVerificationJob('same-worker');
+      let second: Promise<boolean> | undefined;
+      try {
+        expect(await Promise.race([firstStarted.promise, first])).toBeUndefined();
+        db.prepare("UPDATE migration_verification_jobs SET lease_expires_at = '2000-01-01T00:00:00.000Z' WHERE id = ?").run(queued.jobId);
+        second = processOneMigrationVerificationJob('same-worker');
+        expect(await Promise.race([secondStarted.promise, second])).toBeUndefined();
+        const current = readJob();
+        expect(current).toMatchObject({ status: 'processing', attempt_count: 2 });
+        if (outcome === 'success') firstResult.resolve(projection('old'));
+        else firstResult.reject(new Error('Docker CLI unavailable'));
+        await first;
+        expect(readJob()).toEqual(current);
+        expect(db.prepare('SELECT status FROM migrations WHERE id = ?').get(migration.id)).toEqual({ status: 'planned' });
+        secondResult.resolve(projection('current'));
+        await second;
+        expect(readJob()).toMatchObject({ status: 'completed', attempt_count: 2, result_json: expect.stringContaining('"pullRequestId":"current"') });
+      } finally {
+        firstResult.resolve(projection('old'));
+        secondResult.resolve(projection('current'));
+        await Promise.allSettled([first, second]);
+        proposal.mockRestore();
+      }
+    });
+
+    it('preserves the existing attempt count when an already queued job is requested again', async () => {
+      const { user, migration } = await setupFixture();
+      await markWorkerReady();
+      const first = await enqueueMigrationProposal(migration.id, user.id);
+      db.prepare("UPDATE migration_verification_jobs SET attempt_count = 2 WHERE id = ? AND status = 'pending'").run(first.jobId);
+      expect(await enqueueMigrationProposal(migration.id, user.id)).toEqual(first);
+      expect(db.prepare('SELECT status, attempt_count FROM migration_verification_jobs WHERE id = ?').get(first.jobId))
+        .toEqual({ status: 'pending', attempt_count: 2 });
+    });
+
+    it('prevents a verification failure from replacing migration evidence after lease expiry', async () => {
+      const { user, migration } = await setupFixture();
+      await markWorkerReady();
+      const job = await enqueueMigrationProposal(migration.id, user.id);
+      const readMigration = () => db.prepare('SELECT status, patch_digest, verification_report FROM migrations WHERE id = ?').get(migration.id);
+      const unchanged = readMigration();
+      const original = FakeGitHubWriteTransport.prototype.getDefaultBranchSha;
+      const readHead = vi.spyOn(FakeGitHubWriteTransport.prototype, 'getDefaultBranchSha').mockImplementationOnce(function (this: FakeGitHubWriteTransport, branch: string) {
+        db.prepare("UPDATE migration_verification_jobs SET lease_expires_at = '2000-01-01T00:00:00.000Z' WHERE id = ?").run(job.jobId);
+        return original.call(this, branch);
+      });
+      try {
+        expect(await processOneMigrationVerificationJob('fixture-worker')).toBe(true);
+        expect(readHead).toHaveBeenCalledTimes(1);
+        expect(readMigration()).toEqual(unchanged);
+        expect(db.prepare('SELECT status, error_category FROM migration_verification_jobs WHERE id = ?').get(job.jobId))
+          .toEqual({ status: 'processing', error_category: null });
+      } finally {
+        readHead.mockRestore();
+      }
     });
 
     it('clears stale verification artifacts while preserving the immutable plan for a fresh retry', async () => {

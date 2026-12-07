@@ -7,6 +7,8 @@ import { githubLoginMigrations } from '../apps/web/src/lib/server/db/github-logi
 import type { DatabaseAdapter } from '../apps/web/src/lib/server/db/types.js';
 import * as database from '../apps/web/src/lib/server/db/index.js';
 import { processRepositoryRescans } from '../apps/web/src/lib/server/repository-rescan-worker.js';
+import { processOneMigrationVerificationJob } from '../apps/web/src/lib/server/migration-verification-worker.js';
+import { createVerificationLease, type VerificationJob } from '../apps/web/src/lib/server/verification-job-lease.js';
 import {
   completeScanWorkerJob,
   lockScanWorkerJob,
@@ -217,6 +219,79 @@ suite('PostgreSQL fresh application migration rehearsal', () => {
         expect(await completeScanWorkerJob(tx, current)).toBe(false);
         expect(await tx.queryOne('SELECT status, attempt_count FROM github_scan_requests WHERE id = ?', [current.id]))
           .toEqual({ status: 'completed', attempt_count: 2 });
+        throw rollback;
+      })).rejects.toBe(rollback);
+      await assertFreshTarget(db);
+    } finally {
+      vi.unstubAllEnvs();
+      await db.close();
+    }
+  });
+
+  it('binds verification writes to the active job and requester on PostgreSQL', async () => {
+    const db = new PostgresDatabaseAdapter(adminUrl ?? '');
+    const rollback = new Error('EXPECTED_REHEARSAL_ROLLBACK');
+    const now = new Date().toISOString();
+    const freshLease = new Date(Date.now() + 5 * 60_000).toISOString();
+    const job: VerificationJob = {
+      id: 'verify-job', migration_id: 'verify-migration', workspace_id: 'verify-workspace', repository_id: 'verify-repo',
+      requested_by: 'verify-user', baseline_sha: 'a'.repeat(40), attempt_count: 1, claimOwner: 'worker:original',
+    };
+    vi.stubEnv('APIPROOF_SKIP_DEFAULT_SEED', 'true');
+    try {
+      await assertFreshTarget(db);
+      await expect(db.transaction(async (tx) => {
+        await runMigrations(tx);
+        await tx.execute("INSERT INTO users (id, email, password_hash, name, created_at) VALUES (?, 'verify@example.test', 'synthetic', 'Verifier', ?)", [job.requested_by, now]);
+        await tx.execute("INSERT INTO workspaces (id, name, slug, created_at, updated_at) VALUES (?, 'Verifier fixture', 'verify-fixture', ?, ?)", [job.workspace_id, now, now]);
+        await tx.execute("INSERT INTO workspace_members (id, workspace_id, user_id, role, created_at) VALUES ('verify-member', ?, ?, 'owner', ?)", [job.workspace_id, job.requested_by, now]);
+        await tx.execute(`
+          INSERT INTO repositories (id, workspace_id, owner, name, full_name, github_repository_id, default_branch, created_at)
+          VALUES (?, ?, 'fixture', 'verification', 'fixture/verification', '1', 'main', ?)
+        `, [job.repository_id, job.workspace_id, now]);
+        await tx.execute("INSERT INTO scans (id, repository_id, sha, status, provider, started_at) VALUES ('verify-scan', ?, ?, 'completed', 'multi-provider', ?)", [job.repository_id, job.baseline_sha, now]);
+        await tx.execute(`
+          INSERT INTO findings (id, scan_id, repository_id, usage_id, change_id, provider, title, description,
+            severity, confidence, file_path, line_number, symbol, reason, reason_codes, evidence, created_at)
+          VALUES ('verify-finding', 'verify-scan', ?, 'usage', 'change', 'fixture', 'Fixture', 'Fixture',
+            'high', 1, 'src/fixture.ts', 1, 'fixture', 'Fixture', '[]', '{}', ?)
+        `, [job.repository_id, now]);
+        await tx.execute(`
+          INSERT INTO migrations (id, finding_id, repository_id, plan_id, plan_json, baseline_sha, created_at)
+          VALUES (?, 'verify-finding', ?, 'plan', '{}', ?, ?)
+        `, [job.migration_id, job.repository_id, job.baseline_sha, now]);
+        await tx.execute(`
+          INSERT INTO migration_verification_jobs (id, migration_id, workspace_id, repository_id, requested_by,
+            baseline_sha, status, attempt_count, claimed_by, lease_expires_at, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, 'processing', ?, ?, ?, ?, ?)
+        `, [job.id, job.migration_id, job.workspace_id, job.repository_id, job.requested_by,
+          job.baseline_sha, job.attempt_count, job.claimOwner, freshLease, now, now]);
+
+        const original = createVerificationLease(tx, job);
+        const write = (db: DatabaseAdapter) => db.execute('UPDATE migrations SET patch_digest = ? WHERE id = ?', ['original', job.migration_id]);
+        expect(await original.run(write)).toEqual({ changes: 1 });
+        await tx.execute("UPDATE migration_verification_jobs SET lease_expires_at = '2000-01-01T00:00:00.000Z' WHERE id = ?", [job.id]);
+        await expect(original.run(write)).rejects.toThrow('VERIFICATION_JOB_LEASE_LOST');
+
+        const current = { ...job, claimOwner: 'worker:replacement' };
+        await tx.execute('UPDATE migration_verification_jobs SET claimed_by = ?, lease_expires_at = ? WHERE id = ?', [current.claimOwner, freshLease, job.id]);
+        await expect(original.run(write)).rejects.toThrow('VERIFICATION_JOB_LEASE_LOST');
+        const lease = createVerificationLease(tx, current);
+        await lease.assertActive();
+        await tx.execute("DELETE FROM workspace_members WHERE id = 'verify-member'");
+        await expect(lease.run(write)).rejects.toThrow('WORKSPACE_MEMBER_REVOKED');
+        await tx.execute("UPDATE migration_verification_jobs SET attempt_count = 3, lease_expires_at = '2000-01-01T00:00:00.000Z' WHERE id = ?", [job.id]);
+
+        const adapter = vi.spyOn(database, 'getDatabase').mockReturnValue(tx);
+        try {
+          await expect(processOneMigrationVerificationJob('worker')).resolves.toBe(false);
+        } finally {
+          adapter.mockRestore();
+        }
+        expect(await tx.queryOne('SELECT status, error_category FROM migration_verification_jobs WHERE id = ?', [job.id]))
+          .toEqual({ status: 'failed', error_category: 'WORKER_LEASE_EXPIRED' });
+        expect(await tx.queryOne('SELECT status FROM migrations WHERE id = ?', [job.migration_id]))
+          .toEqual({ status: 'verification_failed' });
         throw rollback;
       })).rejects.toBe(rollback);
       await assertFreshTarget(db);

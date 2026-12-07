@@ -19,11 +19,11 @@ Evidence date 2026-12-07 (Asia/Calcutta). Production decision **NO-GO**.
 | D — Historical restore environment | PENDING | Disposable PostgreSQL 17.2 and a verified synthetic restore are available. The actual historical schema-only dump, role definitions and ledger are required to build a faithful historical fixture. |
 | E — Forward-only reconciliation | IN PROGRESS | Added a synthetic upgrade regression in `tests/postgres-migration-rehearsal.integration.test.ts`. No migration registration decision or SQL remediation is justified until the historical definitions are compared and the actual upgrade runs. |
 | F — Historical upgrade | BLOCKED | Synthetic upgrade applied five pending migrations, reran with zero pending, and preserved prior ledger rows and user/OAuth rows. Historical compatibility and tenant data preservation require the real schema and equivalent roles. |
-| G — Release validation | IN PROGRESS | `553907eb` full Vitest passed 1,792 tests, with 24 skipped and 19 TODO. Its production build, TypeScript and ESLint passed. The redacted secret review resolved the reported source matches. The rescan update passed focused and PostgreSQL tests, with an exact-candidate full suite still required. |
+| G — Release validation | IN PROGRESS | `4848f2b7` full Vitest passed 1,794 tests, with 24 skipped and 19 TODO. Its production build, TypeScript and ESLint passed. The verification-worker update passed focused and disposable PostgreSQL tests. Exact-candidate full validation is pending. |
 | H — Manifest and evidence | IN PROGRESS | This checkpoint and the catalog SQL are prepared. Candidate SHA and complete release manifest depend on remaining validation and authorization. |
 | I — Hosted CI | IN PROGRESS | The three required jobs passed on the published SHA. The synthetic regression uses the existing rehearsal job. A new commit needs separate push authorization and a new exact-SHA run. |
 | J — Staging | BLOCKED | Vercel shows `my-owl-staging` as a separate SSO-protected project with a canceled latest deployment. The linked Supabase organization inventory shows only the production MY OWL project. An isolated staging database, credentials, integration callbacks, sandbox billing and scheduler target still require verification. |
-| K — Workers and scheduler | IN PROGRESS | Scan and rescan writes require the active claim. Reclaim and rollback regressions passed. GitHub lists no repository or environment Actions variables, so the required `MY_OWL_APP_URL` repository target is absent. Migration-verification database authorization, hosted worker role provisioning and an isolated scheduler test remain open. |
+| K — Workers and scheduler | IN PROGRESS | Scan, rescan and migration-verification updates require the active claim. GitHub lists no repository or environment Actions variables, so the required `MY_OWL_APP_URL` repository target is absent. Database-owned tenant authorization for the hosted verification worker, Slack delivery recovery and an isolated scheduler test remain open. |
 | L — Live acceptance | PENDING | Isolated credentials and test identities are required for GitHub and Google login, GitHub App scans and proposals, Slack, email and billing. Local checks and synthetic provider tests supply regression evidence. |
 | M — Recovery | BLOCKED | Timed synthetic restore and restored-application smoke passed. The production Supabase Free-plan dashboard reports no scheduled backups and no PITR. Before a release migration, approve and verify a production backup method and a protected isolated recovery rehearsal with measured recovery objectives. |
 | N — Launch | AUTHORIZATION REQUIRED | Finish the technical gates below, then obtain explicit approval to publish or merge and separately authorize migration and deployment. |
@@ -60,9 +60,15 @@ The existing worker could persist results, mark failure, or release a request af
 
 Writes now require the matching claim timestamp, incremented attempt number and an unexpired lease. The transaction guards initial scan creation and commits the final claim transition with downstream scan, finding and notification writes. Rescan requests for the same commit link to an in-progress scan and preserve its claim. Tests paused old and new attempts during source retrieval, then verified late success and late failure leave the current attempt unchanged. Both cases reproduced on the previous worker code. A rejected database projection rolls back the terminal transition before the current attempt records its sanitized failure. Existing PostgreSQL columns support this change.
 
-Separate queue ownership and recovery checks remain for migration verification and Slack delivery. Live verification-PR acceptance depends on a database-owned authorization context tied to the active job and lease.
-
 The provider-rule and repository rescan queues now bind enqueue and failure transitions to the current unexpired claim. Reclaiming a job no longer lets an old provider lookup enqueue the wrong commit or overwrite the new attempt. PostgreSQL row locks keep the scan request and the rescan queue transition in one transaction. The isolated worker, scheduler, provider-monitor and Slack test set passed 120 tests across 11 files. The guarded PostgreSQL rehearsal also exercised both rescan queues against the actual PostgreSQL adapter.
+
+## Migration verification claim ownership
+
+Three regressions reproduced on `4848f2b7`. A replaced attempt could finish a new claim under the same worker ID, its late runtime failure could overwrite the migration state, and a repeated enqueue could reset the retry count of a pending job.
+
+Each claim now uses a unique owner ID. Lease renewal, result and failure writes, patch evidence and local proposal persistence require the current claim. Short database transactions bind the active job and requester membership. New provider writes check the lease before dispatch, with existing deterministic draft reconciliation covering previously dispatched requests. Duplicate enqueue preserves the pending or processing job and retries reset terminal failures atomically.
+
+The local tests do not provision a PostgreSQL worker role or authorize production proposals. The production worker guard still requires the database-owned authorization context. Slack delivery recovery and live integration acceptance remain separate gates.
 
 ## Local verification commands
 
@@ -75,6 +81,8 @@ The provider-rule and repository rescan queues now bind enqueue and failure tran
 | Focused scan-claim, rescan handoff and worker regressions | 4 files, 43 tests passed on the targeted worker changes. |
 | Updated migration and scan-claim rehearsal | 4 tests passed on PostgreSQL 17.2 with the guarded disposable target. |
 | Rescan ownership and regression checks | 5 files and 48 tests passed in the release worktree. Both rescan queues also passed the four-test guarded PostgreSQL rehearsal. |
+| `pnpm test` at `4848f2b7` | 238 files passed, 4 skipped. 1,794 tests passed, 24 skipped, 19 TODO. |
+| Migration verification and proposal checks | 7 files and 85 tests passed in the release worktree. The guarded PostgreSQL 17.2 rehearsal passed five tests, including claim replacement, expiration and requester revocation. The two database-role denial and authorization tests passed on the disposable role fixture. |
 | `pnpm typecheck` and `pnpm lint` | Both passed. Typecheck and targeted ESLint passed after the integration test was added. |
 | `pnpm audit:prod` and `pnpm audit --prod --audit-level=low` | Both returned zero known vulnerabilities at execution time. |
 | `pnpm providers:validate:all` and `pnpm providers:validate:multi` | Both passed. Registry evidence includes 19 monitored providers, 62 discovery providers, 50 reviewed rules and 50 foreign-provider cases. |

@@ -31,6 +31,8 @@ export async function enqueueMigrationProposal(migrationId: string, userId: stri
     db.engine === 'sqlite'
       ? operation(db)
       : withPostgresTenantContext(db, userId, workspace.id, operation, sessionId);
+  const writeTenantDb = <T>(operation: (tx: DatabaseAdapter) => Promise<T>) =>
+    withPostgresTenantContext(db, userId, workspace.id, operation, sessionId);
   const binding = await runTenantDb((tx) => tx.queryOne<{ scan_id: string; sha: string; status: string; repository_id: string }>(`
     SELECT s.id AS scan_id, s.sha, s.status, s.repository_id
     FROM findings f JOIN scans s ON s.id = f.scan_id
@@ -48,7 +50,7 @@ export async function enqueueMigrationProposal(migrationId: string, userId: stri
     [migrationId, workspace.id, repository.id],
   ));
   if (existing?.status === 'completed') return snapshotFromRow(existing);
-  if (existing?.status === 'processing') return { jobId: existing.id, status: 'verification_in_progress' };
+  if (existing?.status === 'pending' || existing?.status === 'processing') return { jobId: existing.id, status: 'verification_in_progress' };
 
   if (!await hasReadyVerificationWorker()) {
     return { jobId: existing?.id ?? '', status: 'execution_unavailable', errorCode: 'VERIFICATION_EXECUTION_UNAVAILABLE' };
@@ -56,19 +58,28 @@ export async function enqueueMigrationProposal(migrationId: string, userId: stri
 
   const now = new Date().toISOString();
   if (existing) {
-    await runTenantDb(async (tx) => {
-      await tx.execute(`UPDATE migration_verification_jobs SET status = 'pending', requested_by = ?, baseline_sha = ?, attempt_count = 0,
-        claimed_by = NULL, lease_expires_at = NULL, error_category = NULL, error_message = NULL, result_json = NULL, updated_at = ? WHERE id = ?`,
-      [userId, baselineSha, now, existing.id]);
+    return await writeTenantDb(async (tx) => {
+      const reset = await tx.execute(`UPDATE migration_verification_jobs SET status = 'pending', requested_by = ?, baseline_sha = ?, attempt_count = 0,
+        claimed_by = NULL, lease_expires_at = NULL, error_category = NULL, error_message = NULL, result_json = NULL, updated_at = ?
+        WHERE id = ? AND workspace_id = ? AND repository_id = ? AND status IN ('failed', 'execution_unavailable')`,
+      [userId, baselineSha, now, existing.id, workspace.id, repository.id]);
+      if (reset.changes !== 1) {
+        const current = await tx.queryOne<{ id: string; status: string; result_json: string | null; error_category: string | null }>(
+          'SELECT id, status, result_json, error_category FROM migration_verification_jobs WHERE id = ? AND workspace_id = ? AND repository_id = ?',
+          [existing.id, workspace.id, repository.id],
+        );
+        if (!current) throw new Error('VERIFICATION_JOB_ENQUEUE_FAILED');
+        return snapshotFromRow(current);
+      }
       await invalidateFailedMigrationArtifacts(tx, migrationId);
       await recordWorkspaceUsage(workspace.id, 'verification_executions', existing.id, tx);
+      return { jobId: existing.id, status: 'verification_in_progress' };
     });
-    return { jobId: existing.id, status: 'verification_in_progress' };
   }
 
   const jobId = `vjob_${crypto.randomBytes(12).toString('hex')}`;
   try {
-    await runTenantDb(async (tx) => {
+    await writeTenantDb(async (tx) => {
       await tx.execute(`INSERT INTO migration_verification_jobs
         (id, migration_id, workspace_id, repository_id, requested_by, baseline_sha, status, attempt_count, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?)`,
