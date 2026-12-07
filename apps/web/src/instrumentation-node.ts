@@ -44,10 +44,10 @@ export async function migrateProductionDatabase(): Promise<void> {
       await githubLoginMigrations[0]!.up(tx);
     }
 
-    const emailVerificationState = await tx.queryOne<{ table_name: string }>(
+    const emailVerificationTokens = await tx.queryOne<{ table_name: string }>(
       `SELECT table_name
        FROM information_schema.tables
-       WHERE table_schema = 'public' AND table_name = 'email_verification_codes'`
+       WHERE table_schema = 'public' AND table_name = 'email_verification_tokens'`
     );
     const emailVerifiedColumn = await tx.queryOne<{ column_name: string }>(
       `SELECT column_name
@@ -56,7 +56,7 @@ export async function migrateProductionDatabase(): Promise<void> {
          AND table_name = 'users'
          AND column_name = 'email_verified_at'`
     );
-    if (!emailVerificationState || !emailVerifiedColumn) {
+    if (!emailVerificationTokens || !emailVerifiedColumn) {
       await emailVerificationMigrations[0]!.up(tx);
     }
 

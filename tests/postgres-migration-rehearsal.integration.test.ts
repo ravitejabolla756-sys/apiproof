@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { migrateProductionDatabase } from '../apps/web/src/instrumentation-node.js';
 import { PostgresDatabaseAdapter } from '../apps/web/src/lib/server/db/postgres-adapter.js';
 import { migrations, runMigrations } from '../apps/web/src/lib/server/db/migrator.js';
 import { emailVerificationMigrations } from '../apps/web/src/lib/server/db/email-verification-migration.js';
@@ -119,6 +120,59 @@ suite('PostgreSQL fresh application migration rehearsal', () => {
         expect(migrations.some(m => m.id === '024')).toBe(false);
         for (const migration of emailVerificationMigrations) await migration.up(tx);
         await assertProtected(tx, ['email_verification_tokens'], withRoles);
+        expect(await tx.query('SELECT id, name FROM public._apiproof_migrations ORDER BY id')).toEqual(ledger);
+        throw rollback;
+      })).rejects.toBe(rollback);
+      await assertFreshTarget(db);
+    } finally {
+      vi.unstubAllEnvs();
+      await db.close();
+    }
+  });
+
+  it('initializes verification tokens when a legacy codes table and verified column already exist', async () => {
+    const db = new PostgresDatabaseAdapter(adminUrl ?? '');
+    const rollback = new Error('EXPECTED_REHEARSAL_ROLLBACK');
+    const verifiedAt = '2026-01-01T00:00:00.000Z';
+    vi.stubEnv('APIPROOF_SKIP_DEFAULT_SEED', 'true');
+    try {
+      await assertFreshTarget(db);
+      await expect(db.transaction(async (tx) => {
+        await runMigrations(tx);
+        const ledger = await tx.query('SELECT id, name FROM public._apiproof_migrations ORDER BY id');
+        await tx.execute('ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at TEXT');
+        await tx.execute(`
+          CREATE TABLE email_verification_codes (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            code_hash TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            used_at TEXT,
+            created_at TEXT NOT NULL
+          )
+        `);
+        await tx.execute(`
+          INSERT INTO users (id, email, password_hash, name, created_at, email_verified_at)
+          VALUES ('email-fixture', 'email@example.test', 'synthetic', 'Email fixture', ?, ?)
+        `, [verifiedAt, verifiedAt]);
+        await tx.execute(`
+          INSERT INTO email_verification_codes (id, user_id, code_hash, expires_at, created_at)
+          VALUES ('legacy-code', 'email-fixture', 'fixture-digest', ?, ?)
+        `, [verifiedAt, verifiedAt]);
+        expect(await tx.queryOne("SELECT to_regclass('public.email_verification_tokens') IS NULL AS missing")).toEqual({ missing: true });
+
+        const adapter = vi.spyOn(database, 'getDatabase').mockReturnValue(tx);
+        try {
+          await migrateProductionDatabase();
+          await assertProtected(tx, ['email_verification_tokens'], false);
+          await migrateProductionDatabase();
+        } finally {
+          adapter.mockRestore();
+        }
+
+        expect(await tx.queryOne("SELECT code_hash FROM email_verification_codes WHERE id = 'legacy-code'")).toEqual({ code_hash: 'fixture-digest' });
+        expect(await tx.queryOne("SELECT email_verified_at FROM users WHERE id = 'email-fixture'")).toEqual({ email_verified_at: verifiedAt });
         expect(await tx.query('SELECT id, name FROM public._apiproof_migrations ORDER BY id')).toEqual(ledger);
         throw rollback;
       })).rejects.toBe(rollback);
