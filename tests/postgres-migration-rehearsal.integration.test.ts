@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { PostgresDatabaseAdapter } from '../apps/web/src/lib/server/db/postgres-adapter.js';
 import { migrations, runMigrations } from '../apps/web/src/lib/server/db/migrator.js';
 import { emailVerificationMigrations } from '../apps/web/src/lib/server/db/email-verification-migration.js';
+import { googleOAuthMigrations } from '../apps/web/src/lib/server/db/google-oauth-migration.js';
+import { githubLoginMigrations } from '../apps/web/src/lib/server/db/github-login-migration.js';
 import type { DatabaseAdapter } from '../apps/web/src/lib/server/db/types.js';
 import { requireDisposablePostgresTarget } from './helpers/postgres-test-safety.js';
 
@@ -108,6 +110,76 @@ suite('PostgreSQL fresh application migration rehearsal', () => {
         for (const migration of emailVerificationMigrations) await migration.up(tx);
         await assertProtected(tx, ['email_verification_tokens'], withRoles);
         expect(await tx.query('SELECT id, name FROM public._apiproof_migrations ORDER BY id')).toEqual(ledger);
+        throw rollback;
+      })).rejects.toBe(rollback);
+      await assertFreshTarget(db);
+    } finally {
+      vi.unstubAllEnvs();
+      await db.close();
+    }
+  });
+
+  it('upgrades a synthetic 001–021 ledger with pre-existing OAuth tables', async () => {
+    const db = new PostgresDatabaseAdapter(adminUrl ?? '');
+    const rollback = new Error('EXPECTED_REHEARSAL_ROLLBACK');
+    const recordedAt = '2026-01-01T00:00:00.000Z';
+    const readLedger = (tx: DatabaseAdapter) => tx.query(
+      'SELECT id, name, applied_at FROM public._apiproof_migrations ORDER BY id',
+    );
+    vi.stubEnv('APIPROOF_SKIP_DEFAULT_SEED', 'true');
+    try {
+      await assertFreshTarget(db);
+      await expect(db.transaction(async (tx) => {
+        // Build a synthetic prior state using the registered migration bodies.
+        // This models the observed ledger shape, without asserting hosted schema parity.
+        const historical = migrations.filter(migration => Number(migration.id) <= 21);
+        expect(historical.map(m => m.id).sort()).toEqual(
+          Array.from({ length: 21 }, (_, i) => String(i + 1).padStart(3, '0')),
+        );
+        for (const migration of historical) {
+          await migration.up(tx);
+          await tx.execute(
+            'INSERT INTO public._apiproof_migrations (id, name, applied_at) VALUES (?, ?, ?)',
+            [migration.id, migration.name, recordedAt],
+          );
+        }
+        for (const migration of [...googleOAuthMigrations, ...githubLoginMigrations]) {
+          await migration.up(tx);
+        }
+        await tx.execute(
+          "INSERT INTO public.users (id, email, password_hash, name, created_at) VALUES ('upgrade-user', 'upgrade@example.test', 'synthetic', 'Upgrade fixture', ?)",
+          [recordedAt],
+        );
+        await tx.execute(
+          "INSERT INTO public.google_oauth_accounts (id, user_id, google_subject, google_email, created_at, updated_at) VALUES ('upgrade-google', 'upgrade-user', 'synthetic-subject', 'upgrade@example.test', ?, ?)",
+          [recordedAt, recordedAt],
+        );
+        await tx.execute(
+          "INSERT INTO public.github_oauth_accounts (id, user_id, github_subject, github_login, github_email, created_at, updated_at) VALUES ('upgrade-github', 'upgrade-user', 'synthetic-subject', 'fixture', 'upgrade@example.test', ?, ?)",
+          [recordedAt, recordedAt],
+        );
+        const ledgerBefore = await readLedger(tx);
+
+        // Remove a required column from the later OAuth migration's index.
+        // Rebuild the fixture's precondition after asserting atomic rollback.
+        await tx.execute('DROP INDEX public.idx_github_login_oauth_states_expiry');
+        await tx.execute('ALTER TABLE public.github_login_oauth_states RENAME COLUMN expires_at TO fixture_missing_expiry');
+        await expect(runMigrations(tx)).rejects.toMatchObject({ code: '42703' });
+        expect(await readLedger(tx)).toEqual(ledgerBefore);
+        expect(await tx.queryOne("SELECT to_regclass('public.finding_suppressions') IS NULL AS absent"))
+          .toEqual({ absent: true });
+        await tx.execute('ALTER TABLE public.github_login_oauth_states RENAME COLUMN fixture_missing_expiry TO expires_at');
+
+        expect((await runMigrations(tx)).map(m => m.id)).toEqual(['022', '023', '027', '028', '029']);
+        expect(await runMigrations(tx)).toEqual([]);
+        expect((await readLedger(tx)).slice(0, 21)).toEqual(ledgerBefore);
+        expect(await tx.queryOne("SELECT email FROM public.users WHERE id = 'upgrade-user'"))
+          .toEqual({ email: 'upgrade@example.test' });
+        expect(await tx.queryOne("SELECT user_id FROM public.google_oauth_accounts WHERE id = 'upgrade-google'"))
+          .toEqual({ user_id: 'upgrade-user' });
+        expect(await tx.queryOne("SELECT user_id FROM public.github_oauth_accounts WHERE id = 'upgrade-github'"))
+          .toEqual({ user_id: 'upgrade-user' });
+        await assertProtected(tx, protectedTables, false);
         throw rollback;
       })).rejects.toBe(rollback);
       await assertFreshTarget(db);
