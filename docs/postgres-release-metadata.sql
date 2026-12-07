@@ -19,6 +19,29 @@ WITH relations AS (
   SELECT 'ledger', id, jsonb_build_object('name', name, 'applied_at', applied_at)
     FROM public._apiproof_migrations
   UNION ALL
+  SELECT 'schema', n.nspname,
+    jsonb_build_object('owner', pg_get_userbyid(n.nspowner),
+      'acl', COALESCE(n.nspacl, acldefault('n', n.nspowner)))
+    FROM pg_namespace n WHERE n.nspname IN ('public', 'apiproof_security')
+  UNION ALL
+  SELECT 'role', r.rolname,
+    jsonb_build_object('superuser', r.rolsuper, 'inherit', r.rolinherit,
+      'create_role', r.rolcreaterole, 'create_database', r.rolcreatedb,
+      'login', r.rolcanlogin, 'replication', r.rolreplication, 'bypass_rls', r.rolbypassrls)
+    FROM pg_roles r
+  UNION ALL
+  SELECT 'membership', pg_get_userbyid(m.member) || ' -> ' || pg_get_userbyid(m.roleid),
+    jsonb_build_object('grantor', pg_get_userbyid(m.grantor), 'admin', m.admin_option,
+      'inherit', m.inherit_option, 'set_role', m.set_option)
+    FROM pg_auth_members m
+  UNION ALL
+  SELECT 'default_acl', pg_get_userbyid(d.defaclrole) || '.' ||
+      COALESCE(n.nspname, '<global>') || '.' || d.defaclobjtype::text,
+    jsonb_build_object('owner', pg_get_userbyid(d.defaclrole),
+      'schema', n.nspname, 'object_type', d.defaclobjtype, 'acl', d.defaclacl)
+    FROM pg_default_acl d LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace
+    WHERE d.defaclnamespace = 0 OR n.nspname IN ('public', 'apiproof_security')
+  UNION ALL
   SELECT 'relation', schema_name || '.' || relname,
     jsonb_build_object('kind', relkind, 'owner', pg_get_userbyid(relowner),
       'rls', relrowsecurity, 'forced_rls', relforcerowsecurity,

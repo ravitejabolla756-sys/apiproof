@@ -2,6 +2,8 @@
 
 Status: preparation only. No live, staging, production, or existing-database operation is authorized by this document.
 
+2026-12-07 update: the older LOCAL_BLOCKED and unavailable-history statements below are superseded by the latest checkpoint in `MY_OWL_V1_RELEASE_PROGRESS_2026-12-07.md`. Disposable PostgreSQL is operational; owner-authorized historical schema/ledger inspection and catalog-derived upgrade rehearsal completed. Production acceptance remains blocked by nullable repository ownership, ambient grants/runtime-role reconciliation, real-data recovery evidence, staging acceptance and final regression/hosted-CI gates. No live database changes were made.
+
 ## PostgreSQL RLS, grants, and tenant isolation
 
 Required evidence:

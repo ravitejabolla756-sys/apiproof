@@ -2,6 +2,10 @@
 
 ## Current evidence boundary
 
+2026-12-07 update: a real local PostgreSQL 17.2 synthetic backup/restore completed. The archive digest was `3552A1639367BC5B586C8EDD21E97465B822934718241B130C9A583A60A3D8CB`; restore took 828 ms and database creation, restore and verification took 5,128 ms. Comparison matched 1,192 catalog/ledger rows, 26 ledger records and one synthetic user. The restored application at `60d437d1509a32a5d221ee14fffc84cb05d75946` became ready in 13,319 ms, reported healthy/connected, and rejected unauthenticated repository access and unsigned scheduler requests with 401. Evidence: `60d437d1-synthetic-recovery-timing.json` and `60d437d1-restored-app-smoke.json` in the owner's release evidence directory.
+
+These are measured synthetic results on an earlier source SHA, not production RPO/RTO or current-candidate recovery acceptance. The subsequent authorized historical inspection was schema/ledger-only; no customer data or production backup was copied. Production recovery remains blocked on the approval package below. The older checkpoint description that follows records its original evidence boundary.
+
 The repository documents PostgreSQL backup expectations, migration-ledger evidence, retention assumptions, and rollback boundaries. Those documents are design requirements only. No live backup, production snapshot, staging snapshot, object-store copy, or restore measurement was accessed in this checkpoint. Any nominal RPO/RTO values in older documentation remain unverified and must not be reported as achieved.
 
 SEC-10 remains `BLOCKED_EXTERNAL` until an owner-approved disposable source and isolated destination are available.
