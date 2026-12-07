@@ -25,7 +25,7 @@ import type { ApiProvider } from '@apiproof/core';
 import type { NormalizedUsageIR, ScanResult } from '@apiproof/shared';
 import type { RepositoryPolicyEvaluation } from '@apiproof/shared';
 import { loadActiveProductionRegistry, loadProviderRegistry } from './registry-utils.js';
-import { ensureScanWorkerSchema, failScan, markScanWorkerJobFailed, revertScanWorkerJobToPending, SCAN_WORKER_MAX_ATTEMPTS, withSqliteClaimLock } from './scan-worker-state.js';
+import { completeScanWorkerJob, ensureScanWorkerSchema, lockScanWorkerJob, markScanWorkerJobFailed, revertScanWorkerJobToPending, SCAN_WORKER_MAX_ATTEMPTS, withSqliteClaimLock, type ScanWorkerJobState } from './scan-worker-state.js';
 import { logger } from './logger.js';
 import { summarizeScanCompatibility } from './scan-compatibility-evidence.js';
 import { scanResultWithDiscovery } from './scan-discovery-evidence.js';
@@ -76,19 +76,13 @@ export interface ScanWorkerResult {
 // Internal types
 // ---------------------------------------------------------------------------
 
-interface PendingScanRequest {
-  id: string;
+interface PendingScanRequest extends ScanWorkerJobState {
   workspace_id: string;
-  repository_id: string;
-  commit_sha: string;
   ref: string;
-  status: string;
-  delivery_id: string | null;
   created_at: string;
-  attempt_count: number;
-  claimed_at: string | null;
-  lease_expires_at: string | null;
 }
+
+type UnclaimedScanRequest = Omit<PendingScanRequest, 'claimed_at'>;
 
 interface RepositoryRow {
   id: string;
@@ -119,6 +113,11 @@ async function claimPendingJobs(limit: number, options: ScanWorkerOptions): Prom
   const nowIso = now.toISOString();
   const legacyStaleThreshold = new Date(now.getTime() - 5 * 60 * 1000).toISOString();
   const leaseExpiry = new Date(now.getTime() + 10 * 60 * 1000).toISOString();
+  const claimed = (rows: UnclaimedScanRequest[]): PendingScanRequest[] => rows.map((row) => ({
+    ...row,
+    claimed_at: nowIso,
+    attempt_count: row.attempt_count + 1,
+  }));
 
   if (db.engine === 'postgres') {
     // PostgreSQL atomic claim using FOR UPDATE SKIP LOCKED
@@ -137,9 +136,8 @@ async function claimPendingJobs(limit: number, options: ScanWorkerOptions): Prom
       `, [nowIso, legacyStaleThreshold, ...recoveryScope.params]);
 
       const selectScope = buildWorkerScope('postgres', options, 2);
-      const rows = await tx.query<PendingScanRequest>(`
-        SELECT id, workspace_id, repository_id, commit_sha, ref, status, delivery_id, created_at,
-               attempt_count, claimed_at, lease_expires_at
+      const rows = await tx.query<UnclaimedScanRequest>(`
+        SELECT id, workspace_id, repository_id, commit_sha, ref, created_at, attempt_count
         FROM github_scan_requests
         WHERE status = 'pending'${selectScope.sql}
         ORDER BY created_at ASC
@@ -161,7 +159,7 @@ async function claimPendingJobs(limit: number, options: ScanWorkerOptions): Prom
         [...ids, nowIso, leaseExpiry]
       );
 
-      return rows;
+      return claimed(rows);
     });
   }
 
@@ -180,9 +178,8 @@ async function claimPendingJobs(limit: number, options: ScanWorkerOptions): Prom
         )${scope.sql}
     `, [nowIso, legacyStaleThreshold, ...scope.params]);
 
-    const rows = await tx.query<PendingScanRequest>(`
-      SELECT id, workspace_id, repository_id, commit_sha, ref, status, delivery_id, created_at,
-             attempt_count, claimed_at, lease_expires_at
+    const rows = await tx.query<UnclaimedScanRequest>(`
+      SELECT id, workspace_id, repository_id, commit_sha, ref, created_at, attempt_count
       FROM github_scan_requests
       WHERE status = 'pending'${scope.sql}
       ORDER BY created_at ASC
@@ -202,7 +199,7 @@ async function claimPendingJobs(limit: number, options: ScanWorkerOptions): Prom
       [nowIso, leaseExpiry, ...ids]
     );
 
-    return rows;
+    return claimed(rows);
   }));
 }
 
@@ -221,6 +218,8 @@ async function executeJob(job: PendingScanRequest): Promise<ScanWorkerJobResult>
   const db = getDatabase();
   const now = new Date().toISOString();
   const startedAtMs = Date.now();
+  const identity = { scanRequestId: job.id, repositoryId: job.repository_id, commitSha: job.commit_sha };
+  const lostClaim = (): ScanWorkerJobResult => ({ ...identity, status: 'skipped', error: 'SCAN_LEASE_LOST' });
 
   // 1. Resolve repository record
   const repo = await db.queryOne<RepositoryRow>(`
@@ -230,7 +229,7 @@ async function executeJob(job: PendingScanRequest): Promise<ScanWorkerJobResult>
   `, [job.repository_id, job.workspace_id]);
 
   if (!repo) {
-    await markScanWorkerJobFailed(db, job, 'REPOSITORY_NOT_FOUND', 'repository deleted or workspace mismatch.');
+    if (!await markScanWorkerJobFailed(db, job, 'REPOSITORY_NOT_FOUND', 'repository deleted or workspace mismatch.')) return lostClaim();
     return {
       scanRequestId: job.id,
       repositoryId: job.repository_id,
@@ -242,7 +241,7 @@ async function executeJob(job: PendingScanRequest): Promise<ScanWorkerJobResult>
 
   const expectedRef = `refs/heads/${repo.default_branch}`;
   if (job.ref !== expectedRef) {
-    await markScanWorkerJobFailed(db, job, 'REF_MISMATCH', `scan ref does not match repository default branch ${repo.default_branch}.`);
+    if (!await markScanWorkerJobFailed(db, job, 'REF_MISMATCH', `scan ref does not match repository default branch ${repo.default_branch}.`)) return lostClaim();
     return {
       scanRequestId: job.id,
       repositoryId: repo.id,
@@ -255,7 +254,7 @@ async function executeJob(job: PendingScanRequest): Promise<ScanWorkerJobResult>
   // 2. Resolve workspace installation (include inactive to detect suspended/deleted)
   const installation = await getWorkspaceGitHubInstallation(job.workspace_id, { includeInactive: true });
   if (!installation) {
-    await markScanWorkerJobFailed(db, job, 'NO_ACTIVE_INSTALLATION', 'workspace has no active GitHub App installation.');
+    if (!await markScanWorkerJobFailed(db, job, 'NO_ACTIVE_INSTALLATION', 'workspace has no active GitHub App installation.')) return lostClaim();
     return {
       scanRequestId: job.id,
       repositoryId: job.repository_id,
@@ -268,7 +267,7 @@ async function executeJob(job: PendingScanRequest): Promise<ScanWorkerJobResult>
   if (installation.status !== 'active') {
     const category = `INSTALLATION_${installation.status.toUpperCase()}`;
     const reason = `${category}: installation is not active.`;
-    await markScanWorkerJobFailed(db, job, category, reason);
+    if (!await markScanWorkerJobFailed(db, job, category, reason)) return lostClaim();
     return {
       scanRequestId: job.id,
       repositoryId: job.repository_id,
@@ -280,38 +279,37 @@ async function executeJob(job: PendingScanRequest): Promise<ScanWorkerJobResult>
 
   // 3. Reuse the durable scan row created by the webhook when possible.
   // This prevents retries/reconciliation from producing duplicate scan records.
-  const existingScan = await db.queryOne<{ id: string; status: string }>(`
-    SELECT id, status FROM scans
-    WHERE repository_id = ? AND sha = ?
-    ORDER BY started_at ASC LIMIT 1
-  `, [repo.id, job.commit_sha]);
-  const scanId = existingScan?.id ?? `scn_${crypto.randomBytes(12).toString('hex')}`;
-
-  if (existingScan?.status === 'completed') {
-    await db.execute(`
-      UPDATE github_scan_requests
-      SET status = 'completed', claimed_at = NULL, lease_expires_at = NULL
-      WHERE id = ? AND status = 'processing'
-    `, [job.id]);
-    return {
-      scanRequestId: job.id,
-      repositoryId: repo.id,
-      commitSha: job.commit_sha,
-      status: 'completed',
-      scanId,
-    };
+  const scan = await db.transaction(async (tx) => {
+    if (!await lockScanWorkerJob(tx, job)) return { status: 'lost' } as const;
+    const existingScan = await tx.queryOne<{ id: string; status: string }>(`
+      SELECT id, status FROM scans
+      WHERE repository_id = ? AND sha = ?
+      ORDER BY started_at ASC LIMIT 1
+    `, [repo.id, job.commit_sha]);
+    const scanId = existingScan?.id ?? `scn_${crypto.randomBytes(12).toString('hex')}`;
+    if (existingScan?.status === 'completed') {
+      return await completeScanWorkerJob(tx, job)
+        ? { status: 'completed', scanId } as const
+        : { status: 'lost' } as const;
+    }
+    if (providerIntelligenceV1Enabled() && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(job.commit_sha)) {
+      return { status: 'invalid' } as const;
+    }
+    await tx.execute(existingScan
+      ? `UPDATE scans SET status = 'running', error_message = NULL, started_at = ? WHERE id = ?`
+      : `INSERT INTO scans (id, repository_id, sha, status, provider, started_at)
+         VALUES (?, ?, ?, 'running', 'multi-provider', ?)`,
+      existingScan ? [now, scanId] : [scanId, repo.id, job.commit_sha, now]);
+    return { status: 'running', scanId } as const;
+  });
+  if (scan.status === 'lost') return lostClaim();
+  if (scan.status === 'invalid') {
+    return await markScanWorkerJobFailed(db, job, 'INVALID_BASELINE_SHA', 'INVALID_BASELINE_SHA')
+      ? { ...identity, status: 'failed', error: 'INVALID_BASELINE_SHA' }
+      : lostClaim();
   }
-
-  if (providerIntelligenceV1Enabled() && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(job.commit_sha)) {
-    await markScanWorkerJobFailed(db, job, 'INVALID_BASELINE_SHA', 'INVALID_BASELINE_SHA');
-    return { scanRequestId: job.id, repositoryId: repo.id, commitSha: job.commit_sha, status: 'failed', error: 'INVALID_BASELINE_SHA' };
-  }
-
-  await db.execute(existingScan
-    ? `UPDATE scans SET status = 'running', error_message = NULL, started_at = ? WHERE id = ?`
-    : `INSERT INTO scans (id, repository_id, sha, status, provider, started_at)
-       VALUES (?, ?, ?, 'running', 'multi-provider', ?)`,
-    existingScan ? [now, scanId] : [scanId, repo.id, job.commit_sha, now]);
+  const { scanId } = scan;
+  if (scan.status === 'completed') return { ...identity, status: 'completed', scanId };
 
   try {
     // 5. Fetch files at exact commit SHA
@@ -339,9 +337,8 @@ async function executeJob(job: PendingScanRequest): Promise<ScanWorkerJobResult>
     } catch (fetchErr) {
       // Fail the job — do not fall back to fixture for async webhook-triggered scans
       const errorCode = safeFailureCode(fetchErr, 'SOURCE_FETCH_FAILED');
-      await failScan(db, scanId, errorCode);
       const category = errorCode.startsWith('GITHUB_') ? 'GITHUB_NETWORK' : 'SOURCE_FETCH_FAILED';
-      await markScanWorkerJobFailed(db, job, category, errorCode, { repositoryFullName: repo.full_name, durationMs: Date.now() - startedAtMs });
+      if (!await markScanWorkerJobFailed(db, job, category, errorCode, { scanId, repositoryFullName: repo.full_name, durationMs: Date.now() - startedAtMs })) return lostClaim();
       return {
         scanRequestId: job.id,
         repositoryId: repo.id,
@@ -431,7 +428,10 @@ async function executeJob(job: PendingScanRequest): Promise<ScanWorkerJobResult>
     const completedAt = new Date().toISOString(), newlyCreatedFindingIds: string[] = [];
     const discoveredProviders = productization?.discoveries ?? discoverProviders(filesMap, DISCOVERY_PROVIDER_REGISTRY);
     const persistedScanResult = productization ? { schemaVersion: 2, productization: boundedProductizationProjection(productization) } : scanResultWithDiscovery(summarizeScanCompatibility(compatibilityResults), discoveredProviders, compatibilityResults.flatMap((result) => (result as unknown as { usageIR?: NormalizedUsageIR[] }).usageIR ?? []));
-    await db.transaction(async (tx) => {
+    const committed = await db.transaction(async (tx) => {
+      // The terminal transition locks the claim until commit and rolls back
+      // together with every dependent result or notification write.
+      if (!await completeScanWorkerJob(tx, job)) return false;
       const activeFindingIds: string[] = [];
 
       for (const f of collectedFindings) {
@@ -508,14 +508,10 @@ async function executeJob(job: PendingScanRequest): Promise<ScanWorkerJobResult>
       `, [collectedFindings.length > 0 ? 'affected' : 'healthy', completedAt, repo.id]);
       await replaceRepositoryProviderUsage(tx, { repositoryId: repo.id, workspaceId: repo.workspace_id, scanId, observedAt: completedAt, providerIds: productization ? [...productization.discoveries.map((item) => item.providerId), ...productization.usageIR.map((item) => item.providerId)] : [...discoveredProviders.map((item) => item.providerId), ...compatibilityResults.map((result) => result.provider)] });
 
-      // Mark the scan request as completed
-      await tx.execute(`
-        UPDATE github_scan_requests
-        SET status = 'completed', claimed_at = NULL, lease_expires_at = NULL,
-            last_error_category = NULL, last_error_message = NULL
-        WHERE id = ? AND status = 'processing'
-      `, [job.id]);
-      await enqueueNewFindingNotifications(newlyCreatedFindingIds, tx); });
+      await enqueueNewFindingNotifications(newlyCreatedFindingIds, tx);
+      return true;
+    });
+    if (!committed) return lostClaim();
 
     logger.info('scan_worker_job_completed', {
       scanRequestId: job.id,
@@ -539,12 +535,13 @@ async function executeJob(job: PendingScanRequest): Promise<ScanWorkerJobResult>
     };
   } catch (error) {
     const errorCode = safeFailureCode(error, 'SCAN_EXECUTION_FAILED');
-    await failScan(db, scanId, errorCode);
-    await markScanWorkerJobFailed(db, job, 'SCAN_EXECUTION_FAILED', errorCode, {
+    const failed = await markScanWorkerJobFailed(db, job, 'SCAN_EXECUTION_FAILED', errorCode, {
+      scanId,
       repositoryFullName: repo.full_name,
       errorCode,
       durationMs: Date.now() - startedAtMs,
     });
+    if (!failed) return lostClaim();
     return {
       scanRequestId: job.id,
       repositoryId: repo.id,
@@ -595,12 +592,9 @@ export async function processPendingGitHubScans(options: ScanWorkerOptions = {})
   for (const job of jobs) {
     if (Date.now() >= deadline) {
       timedOut = true;
-      // Revert unclaimed jobs back to pending so they can be retried
-      await revertScanWorkerJobToPending(getDatabase(), job.id);
-      // Continue reverting remaining unclaimed jobs
-      const remainingJobs = jobs.slice(jobs.indexOf(job) + 1);
-      for (const remaining of remainingJobs) {
-        await revertScanWorkerJobToPending(getDatabase(), remaining.id);
+      // Release only the unstarted claims still owned by this invocation.
+      for (const remaining of jobs.slice(jobs.indexOf(job))) {
+        await revertScanWorkerJobToPending(getDatabase(), remaining);
       }
       break;
     }

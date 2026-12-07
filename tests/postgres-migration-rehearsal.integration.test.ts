@@ -5,6 +5,12 @@ import { emailVerificationMigrations } from '../apps/web/src/lib/server/db/email
 import { googleOAuthMigrations } from '../apps/web/src/lib/server/db/google-oauth-migration.js';
 import { githubLoginMigrations } from '../apps/web/src/lib/server/db/github-login-migration.js';
 import type { DatabaseAdapter } from '../apps/web/src/lib/server/db/types.js';
+import {
+  completeScanWorkerJob,
+  lockScanWorkerJob,
+  markScanWorkerJobFailed,
+  revertScanWorkerJobToPending,
+} from '../apps/web/src/lib/server/scan-worker-state.js';
 import { requireDisposablePostgresTarget } from './helpers/postgres-test-safety.js';
 
 // This URL is distinct from the tenant/worker fixture service. Never fall back
@@ -110,6 +116,67 @@ suite('PostgreSQL fresh application migration rehearsal', () => {
         for (const migration of emailVerificationMigrations) await migration.up(tx);
         await assertProtected(tx, ['email_verification_tokens'], withRoles);
         expect(await tx.query('SELECT id, name FROM public._apiproof_migrations ORDER BY id')).toEqual(ledger);
+        throw rollback;
+      })).rejects.toBe(rollback);
+      await assertFreshTarget(db);
+    } finally {
+      vi.unstubAllEnvs();
+      await db.close();
+    }
+  });
+
+  it('accepts scan writes only from the current unexpired claim', async () => {
+    const db = new PostgresDatabaseAdapter(adminUrl ?? '');
+    const rollback = new Error('EXPECTED_REHEARSAL_ROLLBACK');
+    const original = {
+      id: 'lease-request',
+      repository_id: 'lease-repo',
+      commit_sha: 'a'.repeat(40),
+      attempt_count: 1,
+      claimed_at: '2000-01-01T00:00:00.000Z',
+    };
+    vi.stubEnv('APIPROOF_SKIP_DEFAULT_SEED', 'true');
+    try {
+      await assertFreshTarget(db);
+      await expect(db.transaction(async (tx) => {
+        await runMigrations(tx);
+        await tx.execute(`
+          INSERT INTO workspaces (id, name, slug, created_at, updated_at)
+          VALUES ('lease-ws', 'Lease fixture', 'lease-ws', ?, ?)
+        `, [original.claimed_at, original.claimed_at]);
+        await tx.execute(`
+          INSERT INTO repositories (id, workspace_id, owner, name, full_name, github_repository_id, default_branch, created_at)
+          VALUES (?, 'lease-ws', 'fixture', 'lease', 'fixture/lease', '1', 'main', ?)
+        `, [original.repository_id, original.claimed_at]);
+        await tx.execute(`
+          INSERT INTO scans (id, repository_id, sha, status, provider, started_at)
+          VALUES ('lease-scan', ?, ?, 'running', 'multi-provider', ?)
+        `, [original.repository_id, original.commit_sha, original.claimed_at]);
+        await tx.execute(`
+          INSERT INTO github_scan_requests
+            (id, workspace_id, repository_id, commit_sha, ref, status, created_at, attempt_count, claimed_at, lease_expires_at)
+          VALUES (?, 'lease-ws', ?, ?, 'refs/heads/main', 'processing', ?, ?, ?, ?)
+        `, [original.id, original.repository_id, original.commit_sha, original.claimed_at,
+          original.attempt_count, original.claimed_at, '2000-01-01T00:10:00.000Z']);
+
+        const expectRejected = async () => {
+          expect(await lockScanWorkerJob(tx, original)).toBe(false);
+          expect(await completeScanWorkerJob(tx, original)).toBe(false);
+          expect(await revertScanWorkerJobToPending(tx, original)).toBe(false);
+          expect(await markScanWorkerJobFailed(tx, original, 'GITHUB_NETWORK', 'Stale attempt', { scanId: 'lease-scan' })).toBe(false);
+          expect(await tx.queryOne('SELECT status FROM scans WHERE id = ?', ['lease-scan'])).toEqual({ status: 'running' });
+        };
+        await expectRejected();
+        const current = { ...original, claimed_at: new Date().toISOString(), attempt_count: 2 };
+        await tx.execute(`
+          UPDATE github_scan_requests SET attempt_count = ?, claimed_at = ?, lease_expires_at = ? WHERE id = ?
+        `, [current.attempt_count, current.claimed_at, new Date(Date.now() + 60_000).toISOString(), current.id]);
+        await expectRejected();
+        expect(await lockScanWorkerJob(tx, current)).toBe(true);
+        expect(await completeScanWorkerJob(tx, current)).toBe(true);
+        expect(await completeScanWorkerJob(tx, current)).toBe(false);
+        expect(await tx.queryOne('SELECT status, attempt_count FROM github_scan_requests WHERE id = ?', [current.id]))
+          .toEqual({ status: 'completed', attempt_count: 2 });
         throw rollback;
       })).rejects.toBe(rollback);
       await assertFreshTarget(db);

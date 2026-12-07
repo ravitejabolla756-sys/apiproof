@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createRepository, createScanRequest, createWorkspaceWithInstallation } from './helpers/scan-worker-fixtures.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -127,6 +128,34 @@ describe('provider rescan worker orchestration', () => {
     expect(result.scanWorker).toMatchObject({ jobsClaimed: 1, jobsCompleted: 1, jobsFailed: 0 });
     expect(await db.queryOne<{ status: string }>('SELECT status FROM repository_rescan_jobs WHERE repository_id = ?', [repoId])).toEqual({ status: 'completed' });
     expect(await db.queryOne<{ status: string; commit_sha: string }>('SELECT status, commit_sha FROM github_scan_requests WHERE repository_id = ?', [repoId])).toEqual({ status: 'completed', commit_sha: 'd'.repeat(40) });
+  });
+
+  it('links a rescan to the current scan without clearing its lease', async () => {
+    const db = getDatabase();
+    const { userId, workspaceId } = await createWorkspaceWithInstallation('rescan-lease@example.test', 'lease-rescan');
+    const repoId = await createRepository(workspaceId, userId);
+    const now = new Date().toISOString();
+    const expiresAt = new Date(Date.now() + 60_000).toISOString();
+    const requestId = await createScanRequest(workspaceId, repoId, 'd'.repeat(40));
+    await db.execute(`
+      INSERT INTO scans (id, repository_id, sha, status, provider, started_at, completed_at)
+      VALUES (?, ?, ?, 'completed', 'multi-provider', ?, ?)
+    `, [randomId('scan'), repoId, 'b'.repeat(40), now, now]);
+    await db.execute(`
+      UPDATE github_scan_requests
+      SET status = 'processing', attempt_count = 1, claimed_at = ?, lease_expires_at = ? WHERE id = ?
+    `, [now, expiresAt, requestId]);
+    await db.execute(`
+      INSERT INTO repository_rescan_jobs (id, workspace_id, repository_id, reason, created_at, updated_at)
+      VALUES (?, ?, ?, 'provider_source_changed', ?, ?)
+    `, [randomId('rescan'), workspaceId, repoId, now, now]);
+
+    const result = await processRepositoryRescans({ batchSize: 1, includeScheduled: false });
+    expect(result).toMatchObject({ jobsQueued: 1, jobsFailed: 0, scanWorker: { jobsClaimed: 0 } });
+    expect(await db.queryOne('SELECT status, scan_request_id FROM repository_rescan_jobs WHERE repository_id = ?', [repoId]))
+      .toEqual({ status: 'queued', scan_request_id: requestId });
+    expect(await db.queryOne('SELECT status, attempt_count, claimed_at, lease_expires_at FROM github_scan_requests WHERE id = ?', [requestId]))
+      .toEqual({ status: 'processing', attempt_count: 1, claimed_at: now, lease_expires_at: expiresAt });
   });
 
   it('requeues completed approved-rule jobs when an authoritative provider source changes', async () => {

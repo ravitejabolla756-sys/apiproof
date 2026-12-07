@@ -72,6 +72,7 @@ import { getDefaultWorkspaceForUser } from '../apps/web/src/lib/server/workspace
 import { processPendingGitHubScans } from '../apps/web/src/lib/server/scan-worker.js';
 import { fetchRemoteRepositoryFiles } from '../apps/web/src/lib/server/github.js';
 import { POST as workerPostHandler, GET as workerGetHandler, DELETE as workerDeleteHandler } from '../apps/web/src/app/api/internal/scan-worker/route.js';
+import { createRepository, createScanRequest, createWorkspaceWithInstallation, makeEmptyFilesResult, randomId } from './helpers/scan-worker-fixtures.js';
 
 // ---------------------------------------------------------------------------
 // Test database path
@@ -89,72 +90,14 @@ const mockFetchRemoteFiles = vi.mocked(fetchRemoteRepositoryFiles);
 // Helpers
 // ---------------------------------------------------------------------------
 
-function randomId(prefix: string): string {
-  return `${prefix}_${crypto.randomBytes(6).toString('hex')}`;
-}
-
-async function createWorkspaceWithInstallation(
-  email: string,
-  installationId: string,
-  status: 'active' | 'suspended' | 'deleted' = 'active'
-): Promise<{ userId: string; workspaceId: string }> {
-  const db = getDatabase();
-  const { user } = await createUserWithSession(email, 'Pass1234!', 'Test User');
-  const ws = await getDefaultWorkspaceForUser(user.id);
-  const installationDbId = randomId('gi');
-  const numericInstallationId = /^\d+$/.test(installationId)
-    ? installationId
-    : String(1_000_000 + crypto.createHash('sha256').update(installationId).digest().readUInt32BE(0) % 9_000_000);
-  const now = new Date().toISOString();
-
-  await db.execute(`
-    INSERT INTO github_installations (id, workspace_id, installation_id, account_login, account_type, status, created_at, updated_at)
-    VALUES (?, ?, ?, 'test-org', 'Organization', ?, ?, ?)
-  `, [installationDbId, ws.id, numericInstallationId, status, now, now]);
-
-  return { userId: user.id, workspaceId: ws.id };
-}
-
-async function createRepository(workspaceId: string, userId: string, suffix = ''): Promise<string> {
-  const db = getDatabase();
-  const repoId = randomId('repo');
-  const now = new Date().toISOString();
-  const repoName = `test-repo${suffix}`;
-  const githubRepositoryId = crypto.randomInt(1_000_000, 9_999_999_999).toString();
-
-  await db.execute(`
-    INSERT INTO repositories (id, workspace_id, user_id, owner, name, full_name, github_repository_id, default_branch, status, created_at)
-    VALUES (?, ?, ?, 'test-org', ?, ?, ?, 'main', 'connected', ?)
-  `, [repoId, workspaceId, userId, repoName, `test-org/${repoName}`, githubRepositoryId, now]);
-
-  return repoId;
-}
-
-async function createScanRequest(
-  workspaceId: string,
-  repositoryId: string,
-  commitSha?: string,
-  status = 'pending'
-): Promise<string> {
-  const db = getDatabase();
-  const reqId = randomId('gsrq');
-  const sha = commitSha ?? crypto.randomBytes(20).toString('hex');
-  const now = new Date().toISOString();
-
-  await db.execute(`
-    INSERT INTO github_scan_requests (id, workspace_id, repository_id, commit_sha, ref, status, created_at)
-    VALUES (?, ?, ?, ?, 'refs/heads/main', ?, ?)
-  `, [reqId, workspaceId, repositoryId, sha, status, now]);
-
-  return reqId;
-}
-
-function makeEmptyFilesResult(sha = 'abc000'): { files: Map<string, string>; headSha: string; defaultBranch: string } {
-  return {
-    files: new Map([['package.json', JSON.stringify({ name: 'test-repo', dependencies: {} })]]),
-    headSha: sha,
-    defaultBranch: 'main',
-  };
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((accept, decline) => {
+    resolve = accept;
+    reject = decline;
+  });
+  return { promise, resolve, reject };
 }
 
 // ---------------------------------------------------------------------------
@@ -601,6 +544,62 @@ export async function createSub(customerId: string, priceId: string, couponId: s
     expect(result.jobsCompleted).toBe(1);
     const jobRes = result.results.find((r) => r.scanRequestId === staleReqId);
     expect(jobRes?.status).toBe('completed');
+  });
+
+  it.each(['success', 'failure'] as const)('discards an expired worker %s after another worker reclaims its scan', async (outcome) => {
+    const { workspaceId, userId } = await createWorkspaceWithInstallation('lease-race@example.test', 'lease_race');
+    const repoId = await createRepository(workspaceId, userId);
+    const sha = 'a'.repeat(40);
+    const requestId = await createScanRequest(workspaceId, repoId, sha);
+    const db = getDatabase();
+    const initialFetch = deferred<void>();
+    const reclaimedFetch = deferred<void>();
+    const initialSource = deferred<ReturnType<typeof makeEmptyFilesResult>>();
+    const reclaimedSource = deferred<ReturnType<typeof makeEmptyFilesResult>>();
+    mockFetchRemoteFiles.mockImplementationOnce(() => {
+      initialFetch.resolve();
+      return initialSource.promise;
+    }).mockImplementationOnce(() => {
+      reclaimedFetch.resolve();
+      return reclaimedSource.promise;
+    });
+
+    const original = processPendingGitHubScans({ batchSize: 1 });
+    let reclaimed: ReturnType<typeof processPendingGitHubScans> | undefined;
+    try {
+      expect(await Promise.race([initialFetch.promise, original])).toBeUndefined();
+      await db.execute('UPDATE github_scan_requests SET lease_expires_at = ? WHERE id = ?', [
+        '2000-01-01T00:00:00.000Z', requestId,
+      ]);
+      reclaimed = processPendingGitHubScans({ batchSize: 1 });
+      expect(await Promise.race([reclaimedFetch.promise, reclaimed])).toBeUndefined();
+      const active = await db.queryOne('SELECT status, attempt_count, claimed_at, lease_expires_at FROM github_scan_requests WHERE id = ?', [requestId]);
+      expect(active).toMatchObject({ status: 'processing', attempt_count: 2 });
+      if (outcome === 'success') initialSource.resolve(makeEmptyFilesResult(sha));
+      else initialSource.reject(new Error('Synthetic source failure'));
+
+      const stale = await original;
+      expect(stale).toMatchObject({
+        jobsCompleted: 0,
+        jobsFailed: 0,
+        jobsSkipped: 1,
+        results: [{ scanRequestId: requestId, status: 'skipped', error: 'SCAN_LEASE_LOST' }],
+      });
+      expect(await db.queryOne('SELECT status, attempt_count, claimed_at, lease_expires_at FROM github_scan_requests WHERE id = ?', [requestId]))
+        .toEqual(active);
+      expect(await db.query('SELECT status, error_message, raw_result FROM scans WHERE repository_id = ?', [repoId]))
+        .toEqual([{ status: 'running', error_message: null, raw_result: null }]);
+
+      reclaimedSource.resolve(makeEmptyFilesResult(sha));
+      expect(await reclaimed).toMatchObject({ jobsCompleted: 1, jobsFailed: 0 });
+      expect(await db.query('SELECT status FROM scans WHERE repository_id = ?', [repoId])).toEqual([{ status: 'completed' }]);
+      expect(await db.queryOne('SELECT status, attempt_count FROM github_scan_requests WHERE id = ?', [requestId]))
+        .toEqual({ status: 'completed', attempt_count: 2 });
+    } finally {
+      initialSource.resolve(makeEmptyFilesResult(sha));
+      reclaimedSource.resolve(makeEmptyFilesResult(sha));
+      await Promise.allSettled([original, reclaimed]);
+    }
   });
 
   // -------------------------------------------------------------------------

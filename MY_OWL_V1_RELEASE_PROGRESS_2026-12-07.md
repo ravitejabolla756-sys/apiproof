@@ -19,13 +19,13 @@ Evidence date 2026-12-07 (Asia/Calcutta). Production decision **NO-GO**.
 | D — Historical restore environment | PENDING | Disposable PostgreSQL 17.2 and a verified synthetic restore are available. The actual historical schema-only dump, role definitions and ledger are required to build a faithful historical fixture. |
 | E — Forward-only reconciliation | IN PROGRESS | Added a synthetic upgrade regression in `tests/postgres-migration-rehearsal.integration.test.ts`. No migration registration decision or SQL remediation is justified until the historical definitions are compared and the actual upgrade runs. |
 | F — Historical upgrade | BLOCKED | Synthetic upgrade applied five pending migrations, reran with zero pending, and preserved prior ledger rows and user/OAuth rows. Historical compatibility and tenant data preservation require the real schema and equivalent roles. |
-| G — Release validation | IN PROGRESS | Local PostgreSQL 19/19 across three files. Focused migration, bootstrap and recovery checks 31/31 across five files. Production audit at low severity returned zero known vulnerabilities. The remaining worktree checks are tracked below. |
+| G — Release validation | IN PROGRESS | Baseline `60d437d1` full Vitest passed 1,789 tests, with 23 skipped and 19 TODO. New scan-claim changes passed the focused tests and guarded PostgreSQL rehearsal. Full checks for the updated candidate and whole-tree secret disposition remain open. |
 | H — Manifest and evidence | IN PROGRESS | This checkpoint and the catalog SQL are prepared. Candidate SHA and complete release manifest depend on remaining validation and authorization. |
 | I — Hosted CI | IN PROGRESS | The three required jobs passed on the published SHA. The synthetic regression uses the existing rehearsal job. A new commit needs separate push authorization and a new exact-SHA run. |
 | J — Staging | BLOCKED | Vercel shows `my-owl-staging` as a separate project with SSO protection. Its latest deployment record is canceled. Separate database, credentials, integration callbacks, sandbox billing and scheduler isolation require confirmation before use. |
-| K — Workers and scheduler | IN PROGRESS | PostgreSQL worker identity tests passed. Job/lease-bound database operations and hosted role provisioning remain open. The scheduler uses a repository variable and signed worker requests. The configured target and isolation must be verified before dispatch. |
+| K — Workers and scheduler | IN PROGRESS | Scan result, failure and release writes now require the active claim. Reclaim and rollback regressions passed. Migration-verification database authorization, hosted worker role provisioning, and scheduler target isolation remain open. |
 | L — Live acceptance | PENDING | Isolated credentials and test identities are required for GitHub and Google login, GitHub App scans and proposals, Slack, email and billing. Local checks and synthetic provider tests supply regression evidence. |
-| M — Recovery | IN PROGRESS | Local synthetic dump/restore passed. Existing Supabase backup availability, PITR, restore target and rollback rehearsal require owner evidence. |
+| M — Recovery | IN PROGRESS | Timed synthetic restore and restored-application smoke passed. Existing Supabase backup availability, PITR and recovery objectives require separate evidence. |
 | N — Launch | AUTHORIZATION REQUIRED | Finish the technical gates below, then obtain explicit approval to publish or merge and separately authorize migration and deployment. |
 
 ## Migration investigation
@@ -47,6 +47,21 @@ An isolated Docker PostgreSQL 17.2 container, `myowl-goal-validation-20261207`, 
 
 The additional synthetic upgrade ran on `myowl-goal-regression-20261207`. Its fixture replays registered 001–021 migration bodies, provisions compatible OAuth objects without ledger entries, and seeds synthetic user/OAuth rows. A deliberately incompatible GitHub OAuth fixture caused PostgreSQL error 42703 and the migrator rolled back to the unchanged ledger. After fixture repair, 022, 023 and 027–029 applied. A second run applied zero. All fixture changes were rolled back by the test harness. The historical Supabase upgrade remains separately required.
 
+A timed restore on `60d437d1` took 828 ms for `pg_restore` and 5,128 ms for database creation, restore and verification. The local built application was ready after 13,319 ms. Health reported a connected database, and the unsigned scheduler and unauthenticated repositories requests both returned 401. These measurements apply to the synthetic fixture.
+
+| Evidence file in the release evidence directory | SHA-256 |
+| --- | --- |
+| `60d437d1-synthetic-recovery-timing.json` | `350FF564C57D7BD2C395559DB384831AC43A89D1B9C3A5BFA3906602A18EC776` |
+| `60d437d1-restored-app-smoke.json` | `BF098355952E1B0728D6A36312500FC6893ECA6E3BBBA31635628E45F0CB8952` |
+
+## Scan worker claim ownership
+
+The existing worker could persist results, mark failure, or release a request after another worker reclaimed its expired lease. The local reproduction on `60d437d1` is in `60d437d1-scan-lease-repro.json` (SHA-256 `372A3FB8A489DBD41CC9FFBFF89CE7158DFC5546F67CE16E8C2E5E6E0FFAFF91`).
+
+Writes now require the matching claim timestamp, incremented attempt number and an unexpired lease. The transaction guards initial scan creation and commits the final claim transition with downstream scan, finding and notification writes. Rescan requests for the same commit link to an in-progress scan and preserve its claim. Tests paused old and new attempts during source retrieval, then verified late success and late failure leave the current attempt unchanged. Both cases reproduced on the previous worker code. A rejected database projection rolls back the terminal transition before the current attempt records its sanitized failure. Existing PostgreSQL columns support this change.
+
+Separate queue ownership and recovery checks remain for provider and scheduled rescan claims, migration verification, and Slack delivery. Live verification-PR acceptance also depends on a database-owned authorization context tied to the active job and lease.
+
 ## Local verification commands
 
 | Check | Observed result |
@@ -54,6 +69,9 @@ The additional synthetic upgrade ran on `myowl-goal-regression-20261207`. Its fi
 | `pnpm exec vitest run --no-file-parallelism` for the three PostgreSQL integration files | 19 passed. PostgreSQL 17.2 on a guarded loopback database. |
 | Focused migration compatibility, transaction safety, staging bootstrap, and SEC-10/SEC-17 contracts | 5 files and 31 tests passed. |
 | Focused worker HMAC, verification runtime, scan queue, provider rescan, digest and CI contract | 6 files and 51 tests passed. These suites include controlled fixtures and mocked transports. |
+| `pnpm test` at `60d437d1` | 238 files passed, 4 skipped. 1,789 tests passed, 23 skipped, 19 TODO. The successful retry used permission for loopback and temporary Windows junction fixtures after the initial sandboxed run failed. |
+| Focused scan-claim, rescan handoff and worker regressions | 4 files, 43 tests passed on the targeted worker changes. |
+| Updated migration and scan-claim rehearsal | 4 tests passed on PostgreSQL 17.2 with the guarded disposable target. |
 | `pnpm typecheck` and `pnpm lint` | Both passed. Typecheck and targeted ESLint passed after the integration test was added. |
 | `pnpm audit:prod` and `pnpm audit --prod --audit-level=low` | Both returned zero known vulnerabilities at execution time. |
 | `pnpm providers:validate:all` and `pnpm providers:validate:multi` | Both passed. Registry evidence includes 19 monitored providers, 62 discovery providers, 50 reviewed rules and 50 foreign-provider cases. |

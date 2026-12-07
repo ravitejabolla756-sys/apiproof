@@ -245,13 +245,16 @@ async function enqueueScanForRepository(tx: DatabaseAdapter, job: RescanJob, now
       : 'new_rule';
   const ruleCandidateId = 'rule_candidate_id' in job ? (job as RescanJob & { rule_candidate_id: string }).rule_candidate_id : null;
   if (existing) {
-    await tx.execute(`
+    // An in-flight scan already covers this commit. Keep its claim intact.
+    const reopened = await tx.execute(`
       UPDATE github_scan_requests
-      SET status = CASE WHEN status IN ('completed', 'failed') THEN 'pending' ELSE status END,
+      SET status = 'pending',
           claimed_at = NULL, lease_expires_at = NULL, last_error_category = NULL, last_error_message = NULL
-      WHERE id = ?
+      WHERE id = ? AND status IN ('completed', 'failed')
       `, [scanRequestId]);
-    await tx.execute(`UPDATE scans SET status = 'pending', error_message = NULL, triggered_by = ?, rule_candidate_id = ?, triggered_at = ? WHERE repository_id = ? AND sha = ? AND status IN ('completed', 'failed')`, [triggeredBy, ruleCandidateId, now, repository.id, scanSha]);
+    if (reopened.changes === 1) {
+      await tx.execute(`UPDATE scans SET status = 'pending', error_message = NULL, triggered_by = ?, rule_candidate_id = ?, triggered_at = ? WHERE repository_id = ? AND sha = ? AND status IN ('completed', 'failed')`, [triggeredBy, ruleCandidateId, now, repository.id, scanSha]);
+    }
   } else {
     await tx.execute(`
       INSERT INTO github_scan_requests (id, workspace_id, repository_id, commit_sha, ref, status, created_at)

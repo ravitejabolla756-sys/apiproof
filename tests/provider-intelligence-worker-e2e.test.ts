@@ -270,16 +270,19 @@ createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!);`],
       ['src/client.ts', "import OpenAI from 'openai'; const client = new OpenAI(); client.chat.completions.create({ model: 'gpt-4.1', messages: [] });"],
     ]) });
     const db = getDatabase();
-    const originalTransaction = db.transaction.bind(db);
-    const transaction = vi.spyOn(db, 'transaction')
-      .mockImplementationOnce((operation) => originalTransaction(operation))
-      .mockRejectedValueOnce(new Error('twilio-final-secret-123456'));
+    await db.execute(`
+      CREATE TEMP TRIGGER reject_completed_projection BEFORE UPDATE OF raw_result ON scans
+      WHEN NEW.status = 'completed'
+      BEGIN
+        SELECT RAISE(ABORT, 'twilio-final-secret-123456');
+      END
+    `);
     const originalError = console.error;
     const logs: string[] = [];
     console.error = (...args: unknown[]) => { logs.push(args.map(String).join(' ')); };
     try {
       const result = await processPendingGitHubScans({ batchSize: 1 });
-      const scan = await db.queryOne<{ status: string; error_message: string | null }>('SELECT status, error_message FROM scans WHERE repository_id = ?', [current.repositoryId]);
+      const scan = await db.queryOne<{ status: string; error_message: string | null; raw_result: string | null }>('SELECT status, error_message, raw_result FROM scans WHERE repository_id = ?', [current.repositoryId]);
       const job = await db.queryOne<{ status: string; last_error_category: string | null; last_error_message: string | null }>('SELECT status, last_error_category, last_error_message FROM github_scan_requests WHERE repository_id = ?', [current.repositoryId]);
       expect(result.jobsFailed).toBe(1);
       expect(result.results[0]?.error).toBe('SCAN_EXECUTION_FAILED');
@@ -287,11 +290,14 @@ createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!);`],
       expect(job?.status).toBe('failed');
       expect(job?.last_error_category).toBe('SCAN_EXECUTION_FAILED');
       expect(scan?.error_message).toBe('SCAN_EXECUTION_FAILED');
+      expect(scan?.raw_result).toBeNull();
+      expect(await db.queryOne('SELECT COUNT(*) AS count FROM findings WHERE repository_id = ?', [current.repositoryId]))
+        .toEqual({ count: 0 });
       expect(job?.last_error_message).toBe('SCAN_EXECUTION_FAILED');
       expect(logs.join('\n')).not.toContain('twilio-final-secret-123456');
     } finally {
       console.error = originalError;
-      transaction.mockRestore();
+      await db.execute('DROP TRIGGER reject_completed_projection');
     }
   });
 
